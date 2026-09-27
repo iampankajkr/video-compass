@@ -11,6 +11,13 @@ const identity = {
 export const PanelCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('GET_VIDEO_CONTEXT') }),
   z.object({
+    type: z.literal('CONNECT_PROVIDER'),
+    provider: z.enum(['openai', 'gemini']),
+    model: z.string().trim().min(1).max(200),
+    apiKey: z.string().min(1),
+    remember: z.boolean(),
+  }),
+  z.object({
     type: z.literal('GENERATE_DIGEST'),
     ...identity,
     operationId: z.string().min(1),
@@ -23,6 +30,11 @@ export const PanelCommandSchema = z.discriminatedUnion('type', [
     seconds: z.number().finite().nonnegative(),
   }),
   z.object({ type: z.literal('GET_SETTINGS') }),
+  z.object({
+    type: z.literal('SAVE_SETTINGS'),
+    captionLanguage: z.string().trim().min(1).max(35),
+  }),
+  z.object({ type: z.literal('DISCONNECT_PROVIDER') }),
   z.object({ type: z.literal('CLEAR_CACHE'), videoId: z.string().optional() }),
 ]);
 
@@ -38,16 +50,19 @@ export type PanelResponse = z.infer<typeof PanelResponseSchema>;
 export const PanelEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('VIDEO_CONTEXT_UPDATED'),
+    tabId: z.number().int().nonnegative(),
     context: VideoContextSchema.nullable(),
   }),
   z.object({
     type: z.literal('TRANSCRIPT_READY'),
+    tabId: z.number().int().nonnegative(),
     ...identity,
     operationId: z.string().min(1),
     segments: z.array(TranscriptSegmentSchema),
   }),
   z.object({
     type: z.literal('GENERATION_PROGRESS'),
+    tabId: z.number().int().nonnegative(),
     ...identity,
     operationId: z.string().min(1),
     stage: z.enum(['captions', 'preparing', 'analyzing', 'validating']),
@@ -56,6 +71,7 @@ export const PanelEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('DIGEST_READY'),
+    tabId: z.number().int().nonnegative(),
     ...identity,
     operationId: z.string().min(1),
     digest: VideoDigestSchema,
@@ -63,6 +79,7 @@ export const PanelEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('OPERATION_FAILED'),
+    tabId: z.number().int().nonnegative(),
     ...identity,
     operationId: z.string().min(1),
     error: AppErrorSchema,

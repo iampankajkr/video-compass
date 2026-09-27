@@ -1,7 +1,63 @@
 import { browser } from 'wxt/browser';
+import { createBackgroundRouter } from '../src/background/router';
+import { createDigestCache } from '../src/cache/digestCache';
+import { createGeminiAdapter } from '../src/providers/gemini';
+import { createOpenAIAdapter } from '../src/providers/openai';
+import { containsProviderPermission } from '../src/providers/permissions';
+import { createSettingsStore } from '../src/settings/settingsStore';
+import { createDigestEngine } from '../src/summarization/digestEngine';
+import { hashTranscript } from '../src/transcript/hashTranscript';
+import { executeCaptionProbe } from '../src/youtube/executeProbe';
 
 export default defineBackground(() => {
+  const settings = createSettingsStore(browser.storage);
+  const cache = createDigestCache(browser.storage.local);
+  const engine = createDigestEngine();
+  const adapters = {
+    openai: createOpenAIAdapter(),
+    gemini: createGeminiAdapter(),
+  };
+  const router = createBackgroundRouter({
+    getActiveTab: async () => {
+      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id === undefined) throw new Error('No active tab.');
+      return tab.url ? { id: tab.id, url: tab.url } : { id: tab.id };
+    },
+    probe: executeCaptionProbe,
+    sendToTab: (tabId, message) => browser.tabs.sendMessage(tabId, message),
+    emit: (event) =>
+      browser.runtime
+        .sendMessage(event)
+        .then(() => undefined)
+        .catch(() => undefined),
+    settings,
+    hasProviderPermission: containsProviderPermission,
+    adapterFor: (provider) => adapters[provider],
+    generateDigest: ({ signal, onProgress, ...input }) =>
+      engine.generate(
+        { ...input, adapter: input.adapter as (typeof adapters)[keyof typeof adapters] },
+        onProgress,
+        signal,
+      ),
+    cache,
+    hash: hashTranscript,
+  });
+
+  void settings.initializeSecurity();
   browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
     // Chrome may reject while the extension is reloading in development.
   });
+
+  browser.runtime.onMessage.addListener((message, sender) => {
+    if (
+      typeof message === 'object' &&
+      message !== null &&
+      message.type === 'VIDEO_CHANGED' &&
+      sender.tab?.id !== undefined
+    ) {
+      return router.handleContentMessage(message, sender.tab.id);
+    }
+    return router.handle(message);
+  });
+  browser.tabs.onRemoved.addListener((tabId) => router.cancelTab(tabId));
 });
