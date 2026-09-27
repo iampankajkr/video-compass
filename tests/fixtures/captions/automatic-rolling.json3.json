@@ -1,0 +1,16 @@
+{
+  "events": [
+    { "tStartMs": 0, "dDurationMs": 900, "segs": [{ "utf8": "Large language" }] },
+    {
+      "tStartMs": 700,
+      "dDurationMs": 1300,
+      "segs": [{ "utf8": "Large language models predict" }]
+    },
+    { "tStartMs": 3000, "dDurationMs": 900, "segs": [{ "utf8": "the next token" }] },
+    {
+      "tStartMs": 3700,
+      "dDurationMs": 1600,
+      "segs": [{ "utf8": "the next token in a sequence." }]
+    }
+  ]
+}
