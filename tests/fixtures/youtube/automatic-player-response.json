@@ -1,0 +1,21 @@
+{
+  "videoDetails": {
+    "videoId": "abc123XYZ09",
+    "title": "Automatic caption fixture",
+    "lengthSeconds": "125.5"
+  },
+  "captions": {
+    "playerCaptionsTracklistRenderer": {
+      "captionTracks": [
+        {
+          "baseUrl": "https://www.youtube.com/api/timedtext?v=abc123XYZ09&lang=en&kind=asr&signature=fixture",
+          "name": { "runs": [{ "text": "English (auto-generated)" }] },
+          "vssId": "a.en",
+          "languageCode": "en",
+          "kind": "asr",
+          "isTranslatable": true
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "videoDetails": {
+    "videoId": "abc123XYZ09",
+    "title": "Changed captions fixture",
+    "lengthSeconds": "60"
+  },
+  "captions": {
+    "newCaptionRenderer": {
+      "tracks": "unexpected"
+    }
+  }
+}

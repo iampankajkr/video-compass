@@ -1,0 +1,22 @@
+{
+  "videoDetails": {
+    "videoId": "abc123XYZ09",
+    "title": "Introduction to language models",
+    "lengthSeconds": "600"
+  },
+  "captions": {
+    "playerCaptionsTracklistRenderer": {
+      "captionTracks": [
+        {
+          "baseUrl": "https://www.youtube.com/api/timedtext?v=abc123XYZ09&lang=en&signature=fixture",
+          "name": { "simpleText": "English" },
+          "vssId": ".en",
+          "languageCode": "en",
+          "isTranslatable": true,
+          "privateAccountData": "must-not-escape"
+        }
+      ]
+    }
+  },
+  "streamingData": { "cipher": "must-not-escape" }
+}
