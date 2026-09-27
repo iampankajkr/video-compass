@@ -54,6 +54,21 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(23, 63, 53, 0.1);
+}
+
+.brand-copy {
+  flex: 1;
+}
+
+.icon-button {
+  width: 44px;
+  padding: 0;
+  border-color: transparent;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
 }
 
 .loading-label,
@@ -159,6 +174,299 @@ select:focus-visible {
 
 .button-row button {
   padding: 8px 12px;
+}
+
+.video-card,
+.ready-card,
+.progress-card,
+.error-card,
+.content-card {
+  max-width: 420px;
+  margin: 18px auto 0;
+  padding: 17px;
+  border: 1px solid rgba(23, 63, 53, 0.12);
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 10px 32px rgba(54, 80, 68, 0.08);
+}
+
+.video-card {
+  display: grid;
+  gap: 12px;
+}
+
+.video-card h2 {
+  margin-bottom: 4px;
+  font-size: 1.12rem;
+  line-height: 1.25;
+}
+
+.video-card label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 750;
+}
+
+.video-card select {
+  width: 100%;
+  padding: 8px 10px;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.video-meta,
+.chapter-number,
+.learning-outcome,
+.ready-card p,
+.progress-card p,
+.error-card p {
+  color: #5d6c65;
+}
+
+.badge {
+  justify-self: start;
+  padding: 5px 9px;
+  border-radius: 999px;
+  color: #315548;
+  font-size: 0.7rem;
+  font-weight: 750;
+  background: #e5efdf;
+}
+
+.badge.automatic {
+  color: #745b1a;
+  background: #fff0bd;
+}
+
+.badge.cached {
+  color: #315548;
+  background: #dff0e6;
+}
+
+.ready-card .primary-button,
+.error-card .primary-button {
+  width: 100%;
+}
+
+.progress-card {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+
+.pulse-mark {
+  width: 50px;
+  height: 50px;
+  margin-bottom: 12px;
+  border: 10px solid rgba(217, 242, 111, 0.45);
+  border-radius: 50%;
+  background: #173f35;
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+.progress-card progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #587d45;
+}
+
+.progress-card button,
+.result-toolbar button,
+.tabs button,
+.time-button,
+.transcript-list button {
+  padding: 8px 11px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.results {
+  max-width: 420px;
+  margin: 16px auto 0;
+}
+
+.result-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 14px 0;
+  padding: 4px;
+  border-radius: 12px;
+  background: #e8ede7;
+}
+
+.tabs button {
+  min-height: 38px;
+  border: 0;
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.tabs button[aria-selected='true'] {
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(23, 63, 53, 0.1);
+}
+
+.content-card {
+  margin-top: 10px;
+}
+
+.content-card h3,
+.timeline-list h3 {
+  margin: 0 0 7px;
+  font-size: 0.95rem;
+}
+
+.content-card p,
+.content-card li,
+.timeline-list p {
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.summary-copy {
+  margin-bottom: 0;
+  font-size: 1rem !important;
+}
+
+.split-card {
+  display: grid;
+  gap: 14px;
+}
+
+.content-card ul {
+  margin-bottom: 0;
+  padding-left: 20px;
+}
+
+.timeline-list,
+.transcript-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline-list li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 66px 1fr;
+  gap: 13px;
+  padding: 12px 0 18px;
+}
+
+.timeline-list li:not(:last-child)::after {
+  position: absolute;
+  top: 55px;
+  bottom: -3px;
+  left: 31px;
+  width: 2px;
+  content: '';
+  background: #dce3dd;
+}
+
+.time-button {
+  align-self: start;
+  border-color: #b9c9be;
+  color: #173f35;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: #eff6ec;
+}
+
+.chapter-number {
+  margin-bottom: 4px;
+  font-size: 0.68rem !important;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.learning-outcome {
+  margin-bottom: 0;
+  font-weight: 650;
+}
+
+.search-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 0.76rem;
+  font-weight: 750;
+}
+
+.search-field input {
+  width: 100%;
+  padding: 8px 11px;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.transcript-list li {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid #e1e7e1;
+}
+
+.transcript-list button {
+  min-height: 36px;
+  color: #315548;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.transcript-list p,
+.empty-search {
+  margin: 5px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.skeleton {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  margin: 28px auto 0;
+}
+
+.skeleton span {
+  height: 72px;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #e7ebe5 25%, #f4f6f1 50%, #e7ebe5 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
 
 .danger-button {
@@ -280,14 +588,21 @@ h1 {
   }
 
   .setup-card,
-  .settings-card {
+  .settings-card,
+  .video-card,
+  .ready-card,
+  .progress-card,
+  .error-card,
+  .content-card {
     border-color: rgba(217, 242, 111, 0.12);
     background: rgba(28, 42, 34, 0.85);
   }
 
   .setup-card input:not([type='checkbox']),
   .setup-card select,
-  .settings-card input {
+  .settings-card input,
+  .video-card select,
+  .search-field input {
     border-color: #496057;
     background: #15221c;
   }
@@ -295,6 +610,36 @@ h1 {
   .warning {
     color: #f4df9c;
     background: #3a311b;
+  }
+
+  .video-meta,
+  .chapter-number,
+  .learning-outcome,
+  .ready-card p,
+  .progress-card p,
+  .error-card p,
+  .muted,
+  .privacy-note {
+    color: #a6b8ad;
+  }
+
+  .tabs {
+    background: #1b2922;
+  }
+
+  .tabs button[aria-selected='true'] {
+    background: #2a3b32;
+  }
+
+  .time-button {
+    border-color: #496057;
+    color: #d9f26f;
+    background: #1b2922;
+  }
+
+  .transcript-list li,
+  .app-header {
+    border-color: #293c32;
   }
 
   .play-shape {

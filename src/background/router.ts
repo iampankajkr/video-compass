@@ -192,6 +192,13 @@ export function createBackgroundRouter(deps: RouterDependencies) {
           if (!transcriptParsed.success) {
             throw appError('CAPTION_REQUEST_REJECTED', 'YouTube captions could not be read.', true);
           }
+          await deps.emit({
+            type: 'TRANSCRIPT_READY',
+            tabId,
+            videoId,
+            operationId: operation.operationId,
+            segments: transcriptParsed.data,
+          });
           const transcriptHash = await deps.hash({
             video: fresh.video,
             track,

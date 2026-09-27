@@ -128,13 +128,11 @@ describe('provider error handling', () => {
     [429, 'PROVIDER_RATE_LIMITED'],
     [500, 'PROVIDER_UNAVAILABLE'],
   ] as const)('maps HTTP %s without leaking response bodies', async (status, code) => {
-    const fetchImpl = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(
-        jsonResponse({ error: { message: 'sensitive vendor detail secret-key-value' } }, status, {
-          'x-request-id': 'req_safe',
-        }),
-      );
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ error: { message: 'sensitive vendor detail secret-key-value' } }, status, {
+        'x-request-id': 'req_safe',
+      }),
+    );
 
     await expect(
       createOpenAIAdapter(fetchImpl).validateConnection(generation),
