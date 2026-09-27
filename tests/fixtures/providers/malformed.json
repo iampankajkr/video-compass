@@ -1,0 +1,4 @@
+{
+  "output": [{ "type": "message", "content": [{ "type": "output_text" }] }],
+  "candidates": [{ "content": { "parts": [{}] } }]
+}
