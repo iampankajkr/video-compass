@@ -135,6 +135,27 @@ describe('digest engine', () => {
     expect(call[0].prompt).not.toContain('secret');
   });
 
+  it('repairs a structured draft that cites unknown transcript segments once', async () => {
+    const generateStructured = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...draft,
+        chapters: [{ ...draft.chapters[0]!, startSegmentId: 'invented-id' }],
+      })
+      .mockResolvedValueOnce(draft);
+    const adapter = {
+      id: 'openai',
+      validateConnection: vi.fn(),
+      generateStructured,
+    } satisfies ProviderAdapter;
+
+    await expect(
+      createDigestEngine().generate({ ...context, segments, apiKey: 'secret', adapter }),
+    ).resolves.toMatchObject({ summary: draft.summary });
+    expect(generateStructured).toHaveBeenCalledTimes(2);
+    expect(generateStructured.mock.calls[1]?.[0].prompt).toContain('<repair>');
+  });
+
   it('stops map/reduce on abort without reducing, caching, or completing', async () => {
     const controller = new AbortController();
     const generateStructured = vi.fn().mockImplementation(async () => {

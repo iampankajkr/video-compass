@@ -23,7 +23,7 @@ export default defineContentScript({
       },
     });
 
-    browser.runtime.onMessage.addListener((message) => {
+    browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (
         typeof message === 'object' &&
         message !== null &&
@@ -31,7 +31,8 @@ export default defineContentScript({
         typeof message.videoId === 'string' &&
         typeof message.seconds === 'number'
       ) {
-        return Promise.resolve(controller.seek(message.videoId, message.seconds));
+        sendResponse(controller.seek(message.videoId, message.seconds));
+        return true;
       }
       if (
         typeof message === 'object' &&
@@ -39,7 +40,7 @@ export default defineContentScript({
         message.type === 'FETCH_TRANSCRIPT' &&
         typeof message.videoId === 'string'
       ) {
-        return (async () => {
+        void (async () => {
           try {
             const track = CaptionTrackSourceSchema.parse(message.track);
             const currentVideoId = new URL(window.location.href).searchParams.get('v');
@@ -70,7 +71,8 @@ export default defineContentScript({
               ),
             };
           }
-        })();
+        })().then(sendResponse);
+        return true;
       }
       return undefined;
     });

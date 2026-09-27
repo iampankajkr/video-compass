@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Synthetic LLM Lesson</title>
+    <script>
+      const responseFor = (videoId, title) => ({
+        videoDetails: { videoId, title, lengthSeconds: '180' },
+        captions: {
+          playerCaptionsTracklistRenderer: {
+            captionTracks: [
+              {
+                baseUrl: `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en`,
+                languageCode: 'en',
+                name: { simpleText: 'English' },
+                vssId: '.en',
+                isTranslatable: true,
+              },
+            ],
+          },
+        },
+      });
+      window.ytInitialPlayerResponse = responseFor('abc123DEF45', 'How language models learn');
+      window.switchSyntheticVideo = () => {
+        window.ytInitialPlayerResponse = responseFor('ZYX987abc01', 'A second synthetic lesson');
+        history.pushState({}, '', '/watch?v=ZYX987abc01');
+        window.dispatchEvent(new Event('yt-navigate-finish'));
+      };
+    </script>
+    <style>
+      body {
+        margin: 0;
+        color: #eef5ef;
+        background: #101713;
+        font-family: system-ui, sans-serif;
+      }
+      main {
+        display: grid;
+        min-height: 100vh;
+        place-items: center;
+      }
+      video {
+        width: min(840px, 90vw);
+        aspect-ratio: 16 / 9;
+        border-radius: 22px;
+        background: #173f35;
+      }
+      h1 {
+        font-size: 1.2rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div>
+        <video class="html5-main-video" controls></video>
+        <h1>How language models learn</h1>
+      </div>
+    </main>
+  </body>
+</html>

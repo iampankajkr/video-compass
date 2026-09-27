@@ -306,6 +306,8 @@ export function createBackgroundRouter(deps: RouterDependencies) {
         const videoId =
           'videoId' in message && typeof message.videoId === 'string' ? message.videoId : null;
         registry.videoChanged(tabId, videoId);
+        const active = await deps.getActiveTab();
+        if (active.id !== tabId) return;
         if (!videoId) {
           await deps.emit({ type: 'VIDEO_CONTEXT_UPDATED', tabId, context: null });
           return;

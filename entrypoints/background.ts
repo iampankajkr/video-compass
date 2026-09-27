@@ -4,6 +4,7 @@ import { createDigestCache } from '../src/cache/digestCache';
 import { createGeminiAdapter } from '../src/providers/gemini';
 import { createOpenAIAdapter } from '../src/providers/openai';
 import { containsProviderPermission } from '../src/providers/permissions';
+import { createTestingAdapter } from '../src/providers/testing';
 import { createSettingsStore } from '../src/settings/settingsStore';
 import { createDigestEngine } from '../src/summarization/digestEngine';
 import { hashTranscript } from '../src/transcript/hashTranscript';
@@ -14,7 +15,7 @@ export default defineBackground(() => {
   const cache = createDigestCache(browser.storage.local);
   const engine = createDigestEngine();
   const adapters = {
-    openai: createOpenAIAdapter(),
+    openai: import.meta.env.MODE === 'testing' ? createTestingAdapter() : createOpenAIAdapter(),
     gemini: createGeminiAdapter(),
   };
   const router = createBackgroundRouter({
@@ -43,21 +44,22 @@ export default defineBackground(() => {
     hash: hashTranscript,
   });
 
-  void settings.initializeSecurity();
+  const securityReady = settings.initializeSecurity();
   browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
     // Chrome may reject while the extension is reloading in development.
   });
 
-  browser.runtime.onMessage.addListener((message, sender) => {
-    if (
+  browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    const response = securityReady.then<unknown>(() =>
       typeof message === 'object' &&
       message !== null &&
       message.type === 'VIDEO_CHANGED' &&
       sender.tab?.id !== undefined
-    ) {
-      return router.handleContentMessage(message, sender.tab.id);
-    }
-    return router.handle(message);
+        ? router.handleContentMessage(message, sender.tab.id)
+        : router.handle(message),
+    );
+    response.then(sendResponse).catch(() => sendResponse(undefined));
+    return true;
   });
   browser.tabs.onRemoved.addListener((tabId) => router.cancelTab(tabId));
 });

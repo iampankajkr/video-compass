@@ -55,6 +55,18 @@ function assertNotAborted(signal?: AbortSignal) {
   signal?.throwIfAborted();
 }
 
+function hasGroundableChapters(
+  draft: { chapters: Array<{ startSegmentId: string; endSegmentId: string }> },
+  segments: TranscriptSegment[],
+): boolean {
+  const order = new Map(segments.map((segment, index) => [segment.id, index]));
+  return draft.chapters.every((chapter) => {
+    const start = order.get(chapter.startSegmentId);
+    const end = order.get(chapter.endSegmentId);
+    return start !== undefined && end !== undefined && start <= end;
+  });
+}
+
 export function createDigestEngine(options: ChunkPlanOptions = {}) {
   return {
     async generate(
@@ -113,6 +125,7 @@ export function createDigestEngine(options: ChunkPlanOptions = {}) {
             schemaName: 'video_digest_draft',
           },
           DigestDraftSchema,
+          (candidate) => hasGroundableChapters(candidate, input.segments),
         );
       } else {
         const outlines: ChunkOutline[] = [];
@@ -165,6 +178,7 @@ export function createDigestEngine(options: ChunkPlanOptions = {}) {
             schemaName: 'video_digest_draft',
           },
           DigestDraftSchema,
+          (candidate) => hasGroundableChapters(candidate, input.segments),
         );
       }
       assertNotAborted(signal);
