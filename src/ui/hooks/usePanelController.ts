@@ -1,155 +1,279 @@
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { browser } from 'wxt/browser';
-import { PanelEventSchema } from '../../domain/messages';
-import type { ProviderId } from '../../domain/digest';
+import { z } from 'zod';
+import {
+  VideoAnswerSchema,
+  VideoDigestSchema,
+  type ProviderId,
+  type VideoDigest,
+} from '../../domain/digest';
+import { AppErrorSchema, appError, type AppError } from '../../domain/errors';
+import { PanelEventSchema, type PanelCommand } from '../../domain/messages';
+import { TranscriptSegmentSchema } from '../../domain/transcript';
 import { VideoContextSchema } from '../../domain/video';
 import { getProviderConfig } from '../../providers/config';
-import { initialPanelState, panelReducer } from '../state/panelReducer';
+import { parseWatchVideoId } from '../../youtube/parseVideoUrl';
+import { initialPanelState, panelReducer, type Settings } from '../state/panelReducer';
+
+type Result = { ok: true; data?: unknown } | { ok: false; error: AppError };
+type Command = z.input<typeof import('../../domain/messages').PanelCommandSchema>;
+
+const TranscriptReplySchema = z.object({
+  trackId: z.string(),
+  segments: z.array(TranscriptSegmentSchema),
+});
+const PlaybackReplySchema = z.object({ currentMs: z.number().nonnegative() }).nullable();
+const UNREACHABLE = appError('INTERNAL_ERROR', 'Video Compass stopped responding.', true);
+const REFRESH_DELAY_MS = 150;
+
+export type ConnectInput = {
+  provider: ProviderId;
+  model: string;
+  apiKey: string;
+  remember: boolean;
+};
 
 export function usePanelController() {
   const [state, dispatch] = useReducer(panelReducer, initialPanelState);
+  const windowId = useRef<number | undefined>(undefined);
+  const latestRefresh = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const send = useCallback(async (command: Command): Promise<Result> => {
     try {
-      const settings = (await browser.runtime.sendMessage({ type: 'GET_SETTINGS' })) as {
-        ok?: boolean;
-        data?: {
-          connection: { provider: ProviderId; model: string; remember: boolean } | null;
-          captionLanguage: string;
-        };
-      };
-      const publicSettings = settings?.data ?? { connection: null, captionLanguage: 'en' };
-      dispatch({ type: 'SETTINGS', ...publicSettings });
-      if (!publicSettings.connection) return;
-      const response = (await browser.runtime.sendMessage({ type: 'GET_VIDEO_CONTEXT' })) as {
-        ok?: boolean;
-        data?: unknown;
-        error?: { message?: string };
-      };
-      const context = VideoContextSchema.safeParse(response?.data);
-      dispatch({
-        type: 'CONTEXT',
-        context: context.success ? context.data : null,
-        ...(response?.error?.message ? { message: response.error.message } : {}),
+      const response: unknown = await browser.runtime.sendMessage({
+        ...command,
+        windowId: windowId.current,
       });
+      if (typeof response === 'object' && response !== null && 'ok' in response) {
+        if (response.ok) return { ok: true, data: 'data' in response ? response.data : undefined };
+        const error = AppErrorSchema.safeParse('error' in response ? response.error : null);
+        if (error.success) return { ok: false, error: error.data };
+      }
     } catch {
-      dispatch({ type: 'CONTEXT', context: null });
+      // Reported below.
     }
+    return { ok: false, error: UNREACHABLE };
   }, []);
 
-  useEffect(() => {
-    const timeout = window.setTimeout(() => void refresh(), 0);
-    return () => window.clearTimeout(timeout);
-  }, [refresh]);
+  const loadSettings = useCallback(async () => {
+    const reply = await send({ type: 'GET_SETTINGS' });
+    if (reply.ok) dispatch({ type: 'SETTINGS', settings: reply.data as Settings });
+  }, [send]);
+
+  const loadLibrary = useCallback(async () => {
+    const reply = await send({ type: 'LIST_GUIDES' });
+    const guides = z.array(VideoDigestSchema).safeParse(reply.ok ? reply.data : null);
+    if (guides.success) dispatch({ type: 'LIBRARY', guides: guides.data });
+  }, [send]);
+
+  const refresh = useCallback(async () => {
+    const request = ++latestRefresh.current;
+    const isLatest = () => request === latestRefresh.current;
+    windowId.current ??= (await browser.windows.getCurrent().catch(() => undefined))?.id;
+    const [tab] = await browser.tabs
+      .query({
+        active: true,
+        ...(windowId.current === undefined
+          ? { currentWindow: true }
+          : { windowId: windowId.current }),
+      })
+      .catch(() => []);
+    if (!isLatest()) return;
+    dispatch({ type: 'OPENING', videoId: tab?.url ? parseWatchVideoId(tab.url) : null });
+
+    const reply = await send({ type: 'GET_VIDEO_CONTEXT' });
+    if (!isLatest()) return;
+    const context = VideoContextSchema.safeParse(reply.ok ? reply.data : null);
+    if (!context.success) {
+      dispatch({ type: 'NO_VIDEO', error: reply.ok ? UNREACHABLE : reply.error });
+      return;
+    }
+    const saved = await send({ type: 'GET_SAVED_GUIDE', videoId: context.data.video.videoId });
+    if (!isLatest()) return;
+    const digest = VideoDigestSchema.safeParse(saved.ok ? saved.data : null);
+    dispatch({
+      type: 'CONTEXT',
+      context: context.data,
+      saved: digest.success ? digest.data : null,
+    });
+  }, [send]);
 
   useEffect(() => {
-    const listener = (message: unknown) => {
+    let timer = 0;
+    const refreshSoon = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void refresh(), REFRESH_DELAY_MS);
+    };
+    const onActivated = (tab: { windowId: number }) => {
+      if (windowId.current === undefined || tab.windowId === windowId.current) refreshSoon();
+    };
+    const onUpdated = (
+      _tabId: number,
+      change: { url?: string | undefined; status?: string | undefined },
+      tab: { active: boolean; windowId: number },
+    ) => {
+      if (!tab.active || !(change.url || change.status === 'complete')) return;
+      onActivated(tab);
+    };
+    const onMessage = (message: unknown) => {
       const parsed = PanelEventSchema.safeParse(message);
       if (!parsed.success) return;
       const event = parsed.data;
-      if (event.type === 'VIDEO_CONTEXT_UPDATED') {
-        dispatch({ type: 'CONTEXT', context: event.context });
-      } else if (event.type === 'TRANSCRIPT_READY') {
-        dispatch({
-          type: 'TRANSCRIPT',
-          operationId: event.operationId,
-          videoId: event.videoId,
-          segments: event.segments,
-        });
-      } else if (event.type === 'GENERATION_PROGRESS') {
-        dispatch({
-          type: 'PROGRESS',
-          operationId: event.operationId,
-          videoId: event.videoId,
-          stage: event.stage,
-          completed: event.completed,
-          total: event.total,
-        });
-      } else if (event.type === 'DIGEST_READY') {
-        dispatch({
-          type: 'COMPLETE',
-          operationId: event.operationId,
-          videoId: event.videoId,
-          digest: event.digest,
-          cached: event.cached,
-        });
-      } else if (event.type === 'OPERATION_FAILED') {
-        dispatch({
-          type: 'FAILED',
-          operationId: event.operationId,
-          videoId: event.videoId,
-          error: event.error,
-        });
-      }
+      if (event.type === 'TAB_CHANGED') refreshSoon();
+      else if (event.type === 'TRANSCRIPT_READY') dispatch({ ...event, type: 'TRANSCRIPT_READY' });
+      else if (event.type === 'GENERATION_PROGRESS') dispatch({ ...event, type: 'GUIDE_PROGRESS' });
+      else if (event.type === 'DIGEST_READY') {
+        dispatch({ ...event, type: 'GUIDE_READY' });
+        void loadLibrary();
+      } else dispatch({ ...event, type: 'GUIDE_FAILED' });
     };
-    browser.runtime.onMessage.addListener(listener);
-    return () => browser.runtime.onMessage.removeListener(listener);
-  }, []);
 
-  const generate = () => {
-    if (!('context' in state)) return;
-    const operationId = crypto.randomUUID();
-    const { video, selectedTrackId } = state.context;
-    dispatch({ type: 'START', operationId });
-    void browser.runtime
-      .sendMessage({
-        type: 'GENERATE_DIGEST',
-        videoId: video.videoId,
-        trackId: selectedTrackId,
-        operationId,
-      })
-      .catch(() => undefined);
-  };
+    refreshSoon();
+    void loadSettings();
+    void loadLibrary();
+    browser.tabs.onActivated.addListener(onActivated);
+    browser.tabs.onUpdated.addListener(onUpdated);
+    browser.runtime.onMessage.addListener(onMessage);
+    return () => {
+      window.clearTimeout(timer);
+      browser.tabs.onActivated.removeListener(onActivated);
+      browser.tabs.onUpdated.removeListener(onUpdated);
+      browser.runtime.onMessage.removeListener(onMessage);
+    };
+  }, [loadLibrary, loadSettings, refresh]);
+
+  const videoId = state.screen.kind === 'video' ? state.screen.videoId : null;
+  const session = videoId ? (state.sessions[videoId] ?? null) : null;
+
+  const seek = useCallback(
+    (milliseconds: number) => {
+      if (videoId) void send({ type: 'SEEK', videoId, seconds: milliseconds / 1_000 });
+    },
+    [send, videoId],
+  );
+
+  const readPlayback = useCallback(async (): Promise<number | null> => {
+    if (!videoId) return null;
+    const reply = await send({ type: 'GET_PLAYBACK', videoId });
+    const playback = PlaybackReplySchema.safeParse(reply.ok ? reply.data : null);
+    return playback.success ? (playback.data?.currentMs ?? null) : null;
+  }, [send, videoId]);
+
+  const loadTranscript = useCallback(async () => {
+    if (!videoId || !session) return;
+    dispatch({ type: 'TRANSCRIPT_LOADING', videoId });
+    const reply = await send({
+      type: 'GET_TRANSCRIPT',
+      videoId,
+      trackId: session.context.selectedTrackId,
+    });
+    const transcript = TranscriptReplySchema.safeParse(reply.ok ? reply.data : null);
+    if (transcript.success) dispatch({ type: 'TRANSCRIPT_READY', videoId, ...transcript.data });
+    else {
+      dispatch({
+        type: 'TRANSCRIPT_FAILED',
+        videoId,
+        error: reply.ok ? UNREACHABLE : reply.error,
+      });
+    }
+  }, [send, session, videoId]);
+
+  const actions = useMemo(
+    () => ({
+      requestPermission: (provider: ProviderId) =>
+        browser.permissions.request({ origins: [getProviderConfig(provider).origin] }),
+      connect: async (input: ConnectInput) => {
+        const reply = await send({ type: 'CONNECT_PROVIDER', ...input });
+        if (reply.ok) await loadSettings();
+        return reply;
+      },
+      savePreferences: async (preferences: {
+        captionLanguage?: string;
+        guideLanguage?: string;
+      }) => {
+        await send({ type: 'SAVE_SETTINGS', ...preferences });
+        await loadSettings();
+      },
+      disconnect: async () => {
+        await send({ type: 'DISCONNECT_PROVIDER' });
+        await loadSettings();
+      },
+      openVideo: (target: string | null) => void send({ type: 'OPEN_VIDEO', videoId: target }),
+      removeGuide: async (target: string | null) => {
+        await send({ type: 'CLEAR_CACHE', ...(target ? { videoId: target } : {}) });
+        dispatch({ type: 'GUIDE_REMOVED', videoId: target });
+        await loadLibrary();
+      },
+    }),
+    [loadLibrary, loadSettings, send],
+  );
 
   return {
-    state,
+    settings: state.settings,
+    screen: state.screen,
+    session,
+    library: state.library as VideoDigest[],
     refresh,
-    generate,
+    seek,
+    readPlayback,
+    loadTranscript,
+    ...actions,
+    generate: async (force = false) => {
+      if (!videoId || !session) return;
+      const operationId = crypto.randomUUID();
+      dispatch({ type: 'GUIDE_START', videoId, operationId });
+      const reply = await send({
+        type: 'GENERATE_DIGEST',
+        videoId,
+        trackId: session.context.selectedTrackId,
+        operationId,
+        force,
+      });
+      if (!reply.ok) dispatch({ type: 'GUIDE_FAILED', videoId, operationId, error: reply.error });
+    },
     cancel: () => {
-      if (state.status === 'generating') {
-        void browser.runtime
-          .sendMessage({
-            type: 'CANCEL_OPERATION',
-            operationId: state.operationId,
-          })
-          .catch(() => undefined);
-        void refresh();
+      if (!videoId || !session?.work) return;
+      const { operationId } = session.work;
+      void send({ type: 'CANCEL_OPERATION', operationId });
+      dispatch({
+        type: 'GUIDE_FAILED',
+        videoId,
+        operationId,
+        error: appError('OPERATION_CANCELLED', 'Cancelled.'),
+      });
+    },
+    selectTrack: (trackId: string) => {
+      if (videoId) dispatch({ type: 'SELECT_TRACK', videoId, trackId });
+    },
+    ask: async (question: string) => {
+      if (!videoId || !session) return;
+      const id = crypto.randomUUID();
+      dispatch({ type: 'ASKED', videoId, id, question });
+      const history = session.chat
+        .flatMap((turn) =>
+          turn.answer ? [{ question: turn.question, answer: turn.answer.answer }] : [],
+        )
+        .slice(-4);
+      const reply = await send({
+        type: 'ASK_VIDEO',
+        videoId,
+        trackId: session.context.selectedTrackId,
+        question,
+        history,
+      });
+      const answer = VideoAnswerSchema.safeParse(reply.ok ? reply.data : null);
+      if (answer.success) dispatch({ type: 'ANSWERED', videoId, id, answer: answer.data });
+      else {
+        dispatch({
+          type: 'ASK_FAILED',
+          videoId,
+          id,
+          error: reply.ok ? UNREACHABLE : reply.error,
+        });
       }
-    },
-    seek: (milliseconds: number) => {
-      if ('context' in state) {
-        void browser.runtime
-          .sendMessage({
-            type: 'SEEK',
-            videoId: state.context.video.videoId,
-            seconds: milliseconds / 1_000,
-          })
-          .catch(() => undefined);
-      }
-    },
-    selectTrack: (trackId: string) => dispatch({ type: 'SELECT_TRACK', trackId }),
-    requestPermission: (provider: ProviderId) =>
-      browser.permissions.request({ origins: [getProviderConfig(provider).origin] }),
-    connect: async (input: {
-      provider: ProviderId;
-      model: string;
-      apiKey: string;
-      remember: boolean;
-    }) =>
-      (await browser.runtime.sendMessage({ type: 'CONNECT_PROVIDER', ...input })) as
-        { ok: true } | { ok: false; error: { message: string } },
-    setCaptionLanguage: async (captionLanguage: string) => {
-      await browser.runtime.sendMessage({ type: 'SAVE_SETTINGS', captionLanguage });
-      await refresh();
-    },
-    disconnect: async () => {
-      await browser.runtime.sendMessage({ type: 'DISCONNECT_PROVIDER' });
-      await refresh();
-    },
-    clearCache: async () => {
-      await browser.runtime.sendMessage({ type: 'CLEAR_CACHE' });
     },
   };
 }
 
 export type PanelController = ReturnType<typeof usePanelController>;
+export type { PanelCommand };

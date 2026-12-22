@@ -2,23 +2,23 @@
 
 ## Short description
 
-Turn YouTube captions into grounded summaries, clickable learning chapters, and a searchable transcript using your own AI key.
+See what is in a YouTube video before you watch it: a short guide, answers with timestamps, and a searchable transcript.
 
 ## Detailed description
 
-Video Compass helps learners navigate long YouTube videos. Pick an available caption track, create a concise overview, explore what is taught at each timestamp, and jump to the exact section you need.
+Video Compass opens beside a YouTube video. Read a short summary, see which chapters are essential and how long they take, ask questions, and jump to the moment something was said. Searching the transcript needs no AI key.
 
 Your OpenAI or Gemini key connects directly from the extension to the selected provider. Session-only storage is the default. Video Compass operates without a project-owned backend or analytics service.
 
 ## Single purpose
 
-Create and navigate caption-grounded learning guides for the active YouTube video.
+Summarize, search and answer questions about the active YouTube video from its captions.
 
 ## Permission justifications
 
 - `sidePanel`: displays the learning guide beside the video.
 - `storage`: saves settings, optional remembered credentials, and generated guides.
-- `scripting`: reads the active YouTube player's caption manifest in the page's main world.
+- `scripting`: reads the active YouTube player's caption list, and starts the extension in YouTube tabs that were already open when it was installed.
 - `youtube.com`: detects videos, retrieves selected captions, and seeks playback.
 - Optional OpenAI/Gemini origins: contacts only the provider selected by the user.
 

@@ -5,6 +5,7 @@ import malformed from '../../tests/fixtures/providers/malformed.json';
 import openaiSuccess from '../../tests/fixtures/providers/openai-success.json';
 import { createGeminiAdapter } from './gemini';
 import { createOpenAIAdapter } from './openai';
+import { portableJsonSchema } from './portableSchema';
 
 const ResultSchema = z.object({
   summary: z.string(),
@@ -140,6 +141,34 @@ describe('provider error handling', () => {
     await expect(
       createOpenAIAdapter(fetchImpl).validateConnection(generation),
     ).rejects.not.toMatchObject({ message: expect.stringContaining('sensitive') });
+  });
+
+  it('tells a bad key from a bad request, and a missing model from both', async () => {
+    const respond = (body: unknown, status: number) =>
+      createGeminiAdapter(
+        vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(body, status)),
+      ).validateConnection(generation);
+    await expect(
+      respond({ error: { details: [{ reason: 'API_KEY_INVALID' }] } }, 400),
+    ).rejects.toMatchObject({ code: 'KEY_INVALID' });
+    await expect(respond({ error: { message: 'Bad schema' } }, 400)).rejects.toMatchObject({
+      code: 'PROVIDER_UNAVAILABLE',
+    });
+    await expect(respond({}, 404)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    await expect(respond({ error: { status: 'RESOURCE_EXHAUSTED' } }, 429)).rejects.toMatchObject({
+      code: 'PROVIDER_QUOTA_EXCEEDED',
+      retryable: true,
+    });
+  });
+
+  it('sends only widely supported schema keywords', () => {
+    const schema = z.object({ title: z.string().min(1).max(5), pattern: z.string() });
+    expect(portableJsonSchema(schema)).toEqual({
+      type: 'object',
+      properties: { title: { type: 'string' }, pattern: { type: 'string' } },
+      required: ['title', 'pattern'],
+      additionalProperties: false,
+    });
   });
 
   it('distinguishes exhausted quota from transient rate limiting', async () => {

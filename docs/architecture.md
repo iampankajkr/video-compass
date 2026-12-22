@@ -29,7 +29,7 @@ flowchart TB
 
 The side panel never supplies a trusted tab ID, page URL, video title, or signed caption URL. The worker resolves the active tab, parses its watch URL, and re-probes the page immediately before fetching captions. The chosen caption ID must still exist in that fresh manifest.
 
-The content script receives a signed caption URL only for the duration of a caption request. It never receives provider settings or credentials. The worker is the only context that reads API keys and contacts providers.
+The content script receives a signed caption URL only for the duration of a caption request. If YouTube returns an empty response, it reads the page's own transcript panel instead, after confirming the page shows the requested video. It never receives provider settings or credentials. The worker is the only context that reads API keys and contacts providers.
 
 ## Generation sequence
 
@@ -64,3 +64,13 @@ Each tab has at most one active operation. A new operation, tab close, or differ
 ## Cache identity
 
 The digest cache key includes video ID, caption language and kind, transcript SHA-256, provider, model, and prompt version. Cached values are parsed through the same digest schema used for fresh output.
+
+## Panel state
+
+The panel keeps one session per video (guide, transcript, questions) while it is open, so switching tabs loses nothing. It follows the active tab of its own window through `tabs` events and includes its window ID in every command, because each Chrome window has its own panel. YouTube changes the address before the page, so the worker retries the caption probe for a short time after navigation.
+
+Transcripts are read only when the viewer opens the transcript, creates a guide or asks a question, since reading one can briefly open YouTube's transcript panel.
+
+## Questions
+
+A question is sent with the transcript and up to four earlier questions from the same video. The model returns an answer and segment IDs. The worker looks those IDs up in the transcript and drops any it does not recognize, so a citation always points to a real caption line.

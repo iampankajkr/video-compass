@@ -21,6 +21,7 @@ export type ContentController = {
   start: () => void;
   stop: () => void;
   seek: (expectedVideoId: string, seconds: number) => SeekResult;
+  playback: (expectedVideoId: string) => { currentMs: number } | null;
 };
 
 const NAVIGATION_EVENTS = ['yt-navigate-finish', 'popstate', 'hashchange'] as const;
@@ -56,6 +57,14 @@ export function createContentController(env: ContentEnvironment): ContentControl
       stopObserving?.();
       stopObserving = undefined;
       started = false;
+    },
+
+    playback(expectedVideoId) {
+      if (parseWatchVideoId(env.getUrl()) !== expectedVideoId) return null;
+      // The player element shows ads too, and an ad's clock says nothing about the video.
+      const video = env.getVideo();
+      if (!video || video.closest('.ad-showing')) return null;
+      return { currentMs: Math.round(video.currentTime * 1_000) };
     },
 
     seek(expectedVideoId, seconds) {

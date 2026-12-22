@@ -1,6 +1,7 @@
-import { z } from 'zod';
+import type { z } from 'zod';
 import { AppErrorSchema } from '../domain/errors';
 import { invalidModelOutput, mapProviderError } from './providerErrors';
+import { portableJsonSchema } from './portableSchema';
 import type {
   ProviderAdapter,
   ProviderConnectionInput,
@@ -50,7 +51,7 @@ export function createGeminiAdapter(fetchImpl: typeof fetch = fetch): ProviderAd
             contents: [{ role: 'user', parts: [{ text: input.prompt }] }],
             generationConfig: {
               responseMimeType: 'application/json',
-              responseJsonSchema: z.toJSONSchema(schema),
+              responseJsonSchema: portableJsonSchema(schema),
             },
           }),
           ...(signal ? { signal } : {}),

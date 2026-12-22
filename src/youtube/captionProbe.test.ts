@@ -44,8 +44,28 @@ describe('probeYouTubePage', () => {
           baseUrl: 'https://www.youtube.com/api/timedtext?v=abc123XYZ09&lang=en&signature=fixture',
         },
       ],
+      defaultTrackId: '.en',
     });
     expect(JSON.stringify(result)).not.toContain('must-not-escape');
+  });
+
+  it('reports which track YouTube treats as the default', async () => {
+    const [english] = manualResponse.captions.playerCaptionsTracklistRenderer.captionTracks;
+    youtubeWindow.ytInitialPlayerResponse = {
+      ...manualResponse,
+      captions: {
+        playerCaptionsTracklistRenderer: {
+          captionTracks: [{ ...english, languageCode: 'ar', vssId: '.ar' }, english],
+          audioTracks: [{ defaultCaptionTrackIndex: 1 }],
+        },
+      },
+    };
+
+    await expect(probeYouTubePage('abc123XYZ09')).resolves.toMatchObject({
+      ok: true,
+      tracks: [{ id: '.ar' }, { id: '.en' }],
+      defaultTrackId: '.en',
+    });
   });
 
   it('uses an existing player method when the initial response is absent', async () => {

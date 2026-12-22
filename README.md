@@ -1,29 +1,23 @@
 # Video Compass
 
-Turn a captioned YouTube video into a focused overview, a timestamped learning path, and a searchable transcript—without running a project-owned backend.
+A Chrome side panel that tells you what is in a YouTube video before you watch all of it. Get a short guide, ask questions, and search everything that was said. Bring your own AI key; there is no server.
 
 ![Video Compass demo](docs/assets/demo.gif)
 
-## Why it is useful
+## What you can do
 
-Long educational videos often contain a few sections that matter most. Video Compass helps you decide what to watch, jump directly to a chapter, and review the underlying caption text. Every displayed timestamp is derived locally from a real caption segment rather than invented by the model.
+- **Decide if a video is worth your time.** Read a short summary and see which chapters are essential and how long they take.
+- **Jump to the right part.** A map of the video shows every chapter to scale and follows playback.
+- **Ask questions.** Answers come from the captions and link to the moment they were said.
+- **Search the transcript.** This needs no AI key.
+- **Read in your language.** Choose the language guides are written in, whatever the video uses.
+- **Keep your notes.** Guides are saved on your computer, and copy or download as Markdown with timestamp links.
 
-| Overview                                        | Timeline                                          |
-| ----------------------------------------------- | ------------------------------------------------- |
-| ![Generated overview](docs/assets/overview.png) | ![Timestamped timeline](docs/assets/timeline.png) |
+| Guide                               | Ask                             | Transcript                                    |
+| ----------------------------------- | ------------------------------- | --------------------------------------------- |
+| ![Guide tab](docs/assets/guide.png) | ![Ask tab](docs/assets/ask.png) | ![Transcript tab](docs/assets/transcript.png) |
 
-## Features
-
-- YouTube caption discovery for manually authored and automatic tracks
-- OpenAI and Google Gemini bring-your-own-key support
-- Session-only key storage by default, with explicit opt-in for remembered keys
-- Structured, schema-validated summaries and learning outcomes
-- Clickable chapters grounded to caption timestamps
-- Local, case-insensitive transcript search
-- Long-video map/reduce summarization with bounded concurrency
-- Per-video cache keyed by transcript hash, track, provider, model, and prompt version
-- Cancellation and stale-result protection during YouTube SPA navigation
-- Light/dark themes, keyboard-friendly controls, and reduced-motion support
+Timestamps are never written by the AI. It points to caption lines, and the extension looks up when those lines were said. Unknown references are rejected or dropped.
 
 ## Install
 
@@ -47,15 +41,13 @@ Load `.output/chrome-mv3` from `chrome://extensions`.
 
 ## Connect a provider
 
-Choose OpenAI or Google Gemini, enter a model and API key, then select **Connect provider**. Chrome asks for access only to the selected provider's API origin. Connection validation reads model metadata and does not make a generation request.
+Open **Settings** in the panel, choose Google Gemini (which has a [free tier](https://ai.google.dev/gemini-api/docs/pricing)) or OpenAI, paste your key, and select **Connect**. Chrome asks for access to that provider only. Checking the key does not generate anything.
 
-The default mode keeps the key in `chrome.storage.session`. **Remember API key** stores it in extension-local storage until you disconnect; Video Compass does not claim that browser storage is encrypted.
-
-![Provider and privacy settings](docs/assets/settings.png)
+By default the key is kept until Chrome closes. **Remember my key on this computer** stores it in extension storage, without encryption, until you disconnect.
 
 ## Privacy in one minute
 
-Video Compass has no analytics and no project-owned API server. The extension sends the selected caption text and a fixed summarization instruction directly to the provider you chose. The content script never receives your provider key. Generated guides and normalized transcript hashes are cached in extension-local storage. See [the full privacy model](docs/privacy.md).
+Video Compass has no analytics and no project-owned API server. When you create a guide or ask a question, the caption text, your question and fixed instructions go directly to the provider you chose. On Gemini's free tier, Google may use that content to improve its products. The content script never receives your provider key. Generated guides and normalized transcript hashes are cached in extension-local storage. See [the full privacy model](docs/privacy.md).
 
 ## Architecture
 
@@ -74,11 +66,11 @@ The background worker owns secrets, provider requests, caching, and operation id
 
 ## YouTube compatibility and limitations
 
-YouTube does not provide a stable public captions API for this extension use case. Video Compass reads the player response exposed to the active watch page, tries the player object, and then uses a same-origin player fallback. This can break if YouTube renames those objects, changes caption manifests, restricts signed caption URLs, or replaces JSON3 timing data. Failures are surfaced explicitly instead of silently fabricating a summary.
+YouTube does not provide a stable public captions API for this extension use case. Video Compass reads the player response exposed to the active watch page, tries the player object, and then uses a same-origin player fallback. This can break if YouTube renames those objects, changes caption manifests, restricts signed caption URLs, or replaces JSON3 timing data. When YouTube answers a caption request with an empty response, which is common, the extension opens YouTube's own transcript panel, reads it, and closes it again. That panel only offers the video's default caption language; if you picked another one, the panel says which language it used. Failures are surfaced explicitly instead of silently fabricating a summary.
 
-Other v1 limits:
+Other limits:
 
-- Chrome 114+ and YouTube watch pages only
+- Chrome 114+ and full-length YouTube videos only, not Shorts
 - A video must expose usable captions
 - Provider usage is billed to the key owner
 - Summary quality follows caption and model quality
@@ -100,6 +92,8 @@ pnpm audit:release  # permission, secret, and artifact audit
 ```
 
 The end-to-end test installs the extension into an isolated Chromium profile and fulfills a synthetic YouTube page and captions. No real key, account, or third-party transcript is used.
+
+Synthetic pages cannot notice a YouTube change, so run `pnpm test:live` before a release. It reads transcripts from real YouTube videos with a synthetic AI provider and no key.
 
 ## Project notes
 

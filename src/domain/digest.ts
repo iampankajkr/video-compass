@@ -12,6 +12,8 @@ export const VideoChapterSchema = z
     summary: z.string().trim().min(1).max(2_000),
     learningOutcome: z.string().trim().min(1).max(500),
     sourceSegmentIds: z.array(z.string().min(1)).min(1),
+    // Defaults keep guides saved by earlier versions readable.
+    essential: z.boolean().default(false),
   })
   .refine((chapter) => chapter.endMs >= chapter.startMs, {
     message: 'Chapter end must not precede its start',
@@ -31,6 +33,14 @@ export const VideoDigestSchema = z.object({
   intendedAudience: z.string().trim().min(1).max(1_000),
   learningOutcomes: z.array(z.string().trim().min(1).max(1_000)).min(1).max(20),
   chapters: z.array(VideoChapterSchema).min(1).max(100),
+  suggestedQuestions: z.array(z.string().trim().min(1).max(300)).max(5).default([]),
 });
 
 export type VideoDigest = z.infer<typeof VideoDigestSchema>;
+
+export const VideoAnswerSchema = z.object({
+  answer: z.string().trim().min(1).max(6_000),
+  citations: z.array(z.object({ startMs: z.number().nonnegative(), text: z.string() })),
+});
+
+export type VideoAnswer = z.infer<typeof VideoAnswerSchema>;

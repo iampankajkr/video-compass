@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [WxtVitest()],
   test: {
     environment: 'jsdom',
-    exclude: ['tests/e2e/**', 'node_modules/**', '.output/**'],
+    exclude: ['tests/e2e/**', 'tests/live/**', 'node_modules/**', '.output/**'],
     setupFiles: ['./tests/setup.ts'],
     restoreMocks: true,
     clearMocks: true,

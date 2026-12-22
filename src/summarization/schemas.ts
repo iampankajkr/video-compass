@@ -6,6 +6,7 @@ export const DraftChapterSchema = z.object({
   endSegmentId: z.string().min(1),
   summary: z.string().trim().min(1).max(2_000),
   learningOutcome: z.string().trim().min(1).max(500),
+  essential: z.boolean(),
 });
 
 export const DigestDraftSchema = z.object({
@@ -14,6 +15,7 @@ export const DigestDraftSchema = z.object({
   intendedAudience: z.string().trim().min(1).max(1_000),
   learningOutcomes: z.array(z.string().trim().min(1).max(1_000)).min(1).max(20),
   chapters: z.array(DraftChapterSchema).min(1).max(100),
+  suggestedQuestions: z.array(z.string().trim().min(1).max(300)).max(5),
 });
 
 export type DigestDraft = z.infer<typeof DigestDraftSchema>;
@@ -31,3 +33,10 @@ export const ChunkOutlineSchema = z.object({
 });
 
 export type ChunkOutline = z.infer<typeof ChunkOutlineSchema>;
+
+export const AnswerDraftSchema = z.object({
+  answer: z.string().trim().min(1).max(6_000),
+  segmentIds: z.array(z.string().min(1)).max(8),
+});
+
+export type AnswerDraft = z.infer<typeof AnswerDraftSchema>;

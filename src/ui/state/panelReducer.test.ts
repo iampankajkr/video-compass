@@ -1,57 +1,89 @@
 import { describe, expect, it } from 'vitest';
-import { initialPanelState, panelReducer } from './panelReducer';
+import { initialPanelState, panelReducer, type PanelAction } from './panelReducer';
 
-const connection = { provider: 'openai' as const, model: 'chosen', remember: false };
-const context = {
+const track = (id: string) => ({
+  id,
+  languageCode: id,
+  languageName: id,
+  kind: 'manual' as const,
+  isTranslatable: false,
+});
+const contextFor = (videoId: string) => ({
   video: {
-    videoId: 'abc123DEF45',
+    videoId,
     title: 'LLMs',
-    url: 'https://www.youtube.com/watch?v=abc123DEF45',
+    url: `https://www.youtube.com/watch?v=${videoId}`,
     durationMs: 60_000,
   },
-  tracks: [
-    {
-      id: 'en',
-      languageCode: 'en',
-      languageName: 'English',
-      kind: 'automatic' as const,
-      isTranslatable: false,
-    },
-  ],
+  tracks: [track('en'), track('fr')],
   selectedTrackId: 'en',
-};
+});
+const A = 'abc123DEF45';
+const B = 'ZYX987abc01';
+const run = (...actions: PanelAction[]) => actions.reduce(panelReducer, initialPanelState);
+const open = (videoId: string): PanelAction => ({
+  type: 'CONTEXT',
+  context: contextFor(videoId),
+  saved: null,
+});
+const start: PanelAction = { type: 'GUIDE_START', videoId: A, operationId: 'op-1' };
+const failed = { code: 'CAPTION_REQUEST_REJECTED' as const, message: 'Failed.', retryable: true };
 
 describe('panel reducer', () => {
-  it('moves through setup, ready, and generating states', () => {
-    const setup = panelReducer(initialPanelState, {
-      type: 'SETTINGS',
-      connection: null,
-      captionLanguage: 'en',
-    });
-    expect(setup.status).toBe('setup');
-    const connected = panelReducer(setup, { type: 'SETTINGS', connection, captionLanguage: 'en' });
-    const ready = panelReducer(connected, { type: 'CONTEXT', context });
-    expect(ready.status).toBe('ready');
-    expect(panelReducer(ready, { type: 'START', operationId: 'op-1' }).status).toBe('generating');
+  it('keeps each video’s work while another one is open', () => {
+    const state = run(
+      open(A),
+      { type: 'ASKED', videoId: A, id: 'q1', question: 'Why?' },
+      open(B),
+      { type: 'ANSWERED', videoId: A, id: 'q1', answer: { answer: 'Because.', citations: [] } },
+      { type: 'OPENING', videoId: A },
+    );
+    expect(state.screen).toEqual({ kind: 'video', videoId: A });
+    expect(state.sessions[A]?.chat[0]?.answer?.answer).toBe('Because.');
   });
 
-  it('ignores stale progress and video events', () => {
-    let state = panelReducer(initialPanelState, {
-      type: 'SETTINGS',
-      connection,
-      captionLanguage: 'en',
+  it('shows loading, not the previous video, while a new one opens', () => {
+    expect(run(open(A), { type: 'OPENING', videoId: B }).screen).toEqual({ kind: 'loading' });
+  });
+
+  it('ignores progress from a replaced operation', () => {
+    const state = run(open(A), start);
+    const next = panelReducer(state, {
+      type: 'GUIDE_PROGRESS',
+      videoId: A,
+      operationId: 'old',
+      stage: 'analyzing',
+      completed: 2,
+      total: 3,
     });
-    state = panelReducer(state, { type: 'CONTEXT', context });
-    state = panelReducer(state, { type: 'START', operationId: 'op-1' });
+    expect(next.sessions[A]?.work).toEqual(state.sessions[A]?.work);
+  });
+
+  it('reports failures, but not a cancellation the viewer asked for', () => {
+    const fail = (
+      error: typeof failed | { code: 'OPERATION_CANCELLED'; message: string; retryable: boolean },
+    ) =>
+      run(open(A), start, { type: 'GUIDE_FAILED', videoId: A, operationId: 'op-1', error })
+        .sessions[A];
+    expect(fail(failed)).toMatchObject({ work: null, guideError: failed });
     expect(
-      panelReducer(state, {
-        type: 'PROGRESS',
-        operationId: 'old',
-        videoId: context.video.videoId,
-        stage: 'analyzing',
-        completed: 2,
-        total: 3,
-      }),
-    ).toBe(state);
+      fail({ code: 'OPERATION_CANCELLED', message: 'Cancelled.', retryable: true }),
+    ).toMatchObject({ work: null, guideError: null });
+  });
+
+  it('records a substituted caption language until another is chosen', () => {
+    const replaced = run(open(A), {
+      type: 'TRANSCRIPT_READY',
+      videoId: A,
+      trackId: 'fr',
+      segments: [],
+    });
+    expect(replaced.sessions[A]).toMatchObject({
+      replacedTrackId: 'en',
+      context: { selectedTrackId: 'fr' },
+    });
+    expect(
+      panelReducer(replaced, { type: 'SELECT_TRACK', videoId: A, trackId: 'en' }).sessions[A],
+    ).toMatchObject({ replacedTrackId: null, transcript: { status: 'idle' } });
   });
 });

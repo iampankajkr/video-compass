@@ -37,8 +37,10 @@ const draft = {
       endSegmentId: 's4',
       summary: 'How prediction works.',
       learningOutcome: 'Describe prediction.',
+      essential: true,
     },
   ],
+  suggestedQuestions: ['What is a token?'],
 };
 
 describe('transcript chunk planning', () => {

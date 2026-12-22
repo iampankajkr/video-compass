@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ProviderIdSchema, VideoDigestSchema, type VideoDigest } from '../domain/digest';
 
 const CACHE_KEY = 'videoCompassDigestCache';
+const MAX_ENTRIES = 100;
 
 export const DigestCacheIdentitySchema = z.object({
   videoId: z.string().min(1),
@@ -63,7 +64,21 @@ export function createDigestCache(storage: StorageArea) {
         digest: validDigest,
         cachedAt: new Date().toISOString(),
       };
-      await storage.set({ [CACHE_KEY]: entries });
+      const kept = Object.entries(entries)
+        .sort(([, left], [, right]) => right.cachedAt.localeCompare(left.cachedAt))
+        .slice(0, MAX_ENTRIES);
+      await storage.set({ [CACHE_KEY]: Object.fromEntries(kept) });
+    },
+    /** The newest guide for each video, newest first. */
+    async list(): Promise<VideoDigest[]> {
+      const newestFirst = Object.values(await read()).sort((left, right) =>
+        right.cachedAt.localeCompare(left.cachedAt),
+      );
+      const byVideo = new Map<string, VideoDigest>();
+      for (const { identity, digest } of newestFirst) {
+        if (!byVideo.has(identity.videoId)) byVideo.set(identity.videoId, digest);
+      }
+      return [...byVideo.values()];
     },
     async clearVideo(videoId: string): Promise<void> {
       const entries = await read();

@@ -5,11 +5,14 @@ import {
 } from '../src/youtube/contentController';
 import { appError } from '../src/domain/errors';
 import { CaptionTrackSourceSchema } from '../src/domain/video';
-import { normalizeTranscript } from '../src/transcript/normalizeTranscript';
-import { parseJson3 } from '../src/transcript/parseJson3';
+import { fetchTranscript } from '../src/youtube/fetchTranscript';
+import { parseWatchVideoId } from '../src/youtube/parseVideoUrl';
+import { readTranscriptPanel } from '../src/youtube/transcriptPanel';
 
 export default defineContentScript({
-  matches: ['https://www.youtube.com/watch*'],
+  // YouTube moves between pages without reloading, so this must already be running on the home
+  // page to notice a video being opened.
+  matches: ['https://www.youtube.com/*'],
   main() {
     const controller = createContentController({
       getUrl: () => window.location.href,
@@ -37,41 +40,51 @@ export default defineContentScript({
       if (
         typeof message === 'object' &&
         message !== null &&
+        message.type === 'READ_PLAYBACK' &&
+        typeof message.videoId === 'string'
+      ) {
+        sendResponse(controller.playback(message.videoId));
+        return true;
+      }
+      if (
+        typeof message === 'object' &&
+        message !== null &&
         message.type === 'FETCH_TRANSCRIPT' &&
         typeof message.videoId === 'string'
       ) {
-        void (async () => {
-          try {
-            const track = CaptionTrackSourceSchema.parse(message.track);
-            const currentVideoId = new URL(window.location.href).searchParams.get('v');
-            if (currentVideoId !== message.videoId) {
-              return { ok: false, error: appError('VIDEO_CHANGED', 'The video changed.', true) };
-            }
-            const url = new URL(track.baseUrl);
-            url.searchParams.set('fmt', 'json3');
+        const track = CaptionTrackSourceSchema.safeParse(message.track);
+        if (!track.success) {
+          sendResponse({
+            ok: false,
+            error: appError('CAPTION_SCHEMA_CHANGED', 'The caption track is not supported.'),
+          });
+          return true;
+        }
+        const videoId = message.videoId;
+        const isCurrentVideo = () => parseWatchVideoId(window.location.href) === videoId;
+        fetchTranscript(track.data, {
+          isCurrentVideo,
+          fetchText: async (url) => {
             const response = await fetch(url, { credentials: 'include' });
-            if (!response.ok) {
-              return {
-                ok: false,
-                error: appError(
-                  'CAPTION_REQUEST_REJECTED',
-                  'YouTube rejected the caption request.',
-                  true,
-                ),
-              };
-            }
-            return { ok: true, segments: normalizeTranscript(parseJson3(await response.text())) };
-          } catch {
-            return {
-              ok: false,
-              error: appError(
-                'CAPTION_SCHEMA_CHANGED',
-                'YouTube returned an unsupported caption format.',
-                true,
-              ),
-            };
-          }
-        })().then(sendResponse);
+            return { ok: response.ok, text: await response.text() };
+          },
+          readPanel: () =>
+            readTranscriptPanel({
+              document,
+              videoId,
+              isCurrentVideo,
+              durationMs: () =>
+                typeof message.durationMs === 'number' && message.durationMs > 0
+                  ? message.durationMs
+                  : null,
+              sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+            }),
+        })
+          .catch(() => ({
+            ok: false,
+            error: appError('CAPTION_REQUEST_REJECTED', 'The transcript could not be read.', true),
+          }))
+          .then(sendResponse);
         return true;
       }
       return undefined;

@@ -34,6 +34,7 @@ export function groundDigest(
       summary: chapter.summary,
       learningOutcome: chapter.learningOutcome,
       sourceSegmentIds: sources.map(({ id }) => id),
+      essential: chapter.essential,
     };
   });
   return VideoDigestSchema.parse({ ...context, ...draft, chapters });

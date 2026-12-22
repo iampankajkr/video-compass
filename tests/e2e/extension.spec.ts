@@ -23,30 +23,9 @@ const captionPayload = {
     },
   ],
 };
-const draft = {
-  summary: 'A synthetic lesson explaining tokens, prediction, and attention.',
-  keyIdeas: ['Text becomes tokens', 'Models predict likely continuations'],
-  intendedAudience: 'People beginning to learn about language models',
-  learningOutcomes: ['Explain next-token prediction'],
-  chapters: [
-    {
-      title: 'Tokens and prediction',
-      startSegmentId: '0-0',
-      endSegmentId: '15000-1',
-      summary: 'The lesson introduces tokens and next-token prediction.',
-      learningOutcome: 'Describe how token prediction trains a model.',
-    },
-    {
-      title: 'Attention',
-      startSegmentId: '65000-2',
-      endSegmentId: '65000-2',
-      summary: 'Attention connects useful context.',
-      learningOutcome: 'State why attention matters.',
-    },
-  ],
-};
+const draft = { summary: 'A synthetic lesson explaining tokens, prediction, and attention.' };
 
-test('installed extension generates a grounded guide and rejects stale navigation', async () => {
+test('installed extension generates a grounded guide and follows navigation', async () => {
   const context = await chromium.launchPersistentContext('', {
     headless: true,
     channel: 'chromium',
@@ -102,45 +81,51 @@ test('installed extension generates a grounded guide and rejects stale navigatio
     await youtube.bringToFront();
     await panel.reload();
 
-    await expect(panel.getByText('How language models learn')).toBeVisible();
-    await panel.getByRole('button', { name: 'Create learning guide' }).click();
+    await expect(panel.getByRole('heading', { name: 'How language models learn' })).toBeVisible();
+
+    // The transcript works before any guide exists.
+    await panel.getByRole('tab', { name: 'Transcript' }).click();
+    await panel.getByLabel('Search transcript').fill('attention');
+    await expect(panel.getByRole('status')).toHaveText('1 match');
+
+    await panel.getByRole('tab', { name: 'Guide' }).click();
+    await panel.getByRole('button', { name: 'Create guide' }).click();
     await expect(panel.getByText(draft.summary)).toBeVisible();
-    await panel.getByRole('tab', { name: 'Timeline' }).click();
     await panel.getByRole('button', { name: 'Jump to 1:05 — Attention' }).click();
     await expect
       .poll(() => youtube.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
       .toBe(65);
-    await panel.getByRole('tab', { name: 'Transcript' }).click();
-    await panel.getByLabel('Search transcript').fill('attention');
-    await expect(panel.getByText('Attention connects relevant context.')).toBeVisible();
+    await expect(panel.getByText('Now: Attention')).toBeVisible();
+
+    await panel.getByRole('tab', { name: 'Ask' }).click();
+    await panel.getByRole('button', { name: 'How does a model learn from text?' }).click();
+    await expect(panel.getByText('It learns by predicting the next token.')).toBeVisible();
+    await panel.getByRole('button', { name: 'Jump to 0:15' }).click();
+    await expect
+      .poll(() => youtube.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
+      .toBe(15);
 
     if (process.env.CAPTURE_ASSETS === '1') {
-      await panel.setViewportSize({ width: 420, height: 820 });
-      await panel.getByRole('tab', { name: 'Overview' }).click();
-      await panel.evaluate(() => window.scrollTo(0, 0));
-      await panel.screenshot({ path: 'docs/assets/overview.png' });
-      await panel.getByRole('tab', { name: 'Timeline' }).click();
-      await panel.evaluate(() => window.scrollTo(0, 0));
-      await panel.screenshot({ path: 'docs/assets/timeline.png' });
-      await panel.getByRole('button', { name: 'Open settings' }).click();
-      await panel.evaluate(() => window.scrollTo(0, 0));
-      await panel.screenshot({ path: 'docs/assets/settings.png' });
-      await panel.getByRole('button', { name: 'Open settings' }).click();
+      await panel.setViewportSize({ width: 400, height: 760 });
+      await panel.screenshot({ path: 'docs/assets/ask.png' });
+      await panel.getByRole('tab', { name: 'Guide' }).click();
+      await panel.screenshot({ path: 'docs/assets/guide.png' });
+      await panel.getByRole('tab', { name: 'Transcript' }).click();
+      await expect(panel.getByText('They learn patterns')).toBeVisible();
+      await panel.screenshot({ path: 'docs/assets/transcript.png' });
     }
 
-    await panel.evaluate(async () => {
-      const extensionApi = Reflect.get(globalThis, 'chrome') as {
-        runtime: { sendMessage(message: unknown): Promise<unknown> };
-      };
-      await extensionApi.runtime.sendMessage({ type: 'CLEAR_CACHE' });
-    });
-    await panel.getByRole('button', { name: 'Regenerate' }).click();
-    await expect(panel.getByText('Finding the useful parts')).toBeVisible();
+    // A saved guide is there when the panel is opened again.
+    await panel.reload();
+    await expect(panel.getByText(draft.summary)).toBeVisible();
+
+    await panel.getByRole('button', { name: 'Redo' }).click();
+    await expect(panel.getByText('Writing your guide')).toBeVisible();
     await youtube.evaluate(() => {
       const switchVideo = Reflect.get(globalThis, 'switchSyntheticVideo') as () => void;
       switchVideo();
     });
-    await expect(panel.getByText('A second synthetic lesson')).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'A second synthetic lesson' })).toBeVisible();
     await panel.waitForTimeout(200);
     await expect(panel.getByText(draft.summary)).not.toBeVisible();
   } finally {

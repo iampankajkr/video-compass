@@ -27,6 +27,7 @@ type CachePort = Pick<DigestCache, 'get' | 'put'>;
 export type DigestEngineInput = {
   video: VideoRef;
   transcriptLanguage: string;
+  guideLanguage?: string;
   trackKind?: 'manual' | 'automatic';
   transcriptHash?: string;
   segments: TranscriptSegment[];
@@ -38,6 +39,11 @@ export type DigestEngineInput = {
   cache?: CachePort;
 };
 
+/** A guide in another language is a different guide, so the language is part of its version. */
+export function guideVersion(guideLanguage?: string): string {
+  return guideLanguage ? `${PROMPT_VERSION}:${guideLanguage}` : PROMPT_VERSION;
+}
+
 function cacheIdentity(input: DigestEngineInput): DigestCacheIdentity | null {
   if (!input.transcriptHash) return null;
   return {
@@ -47,7 +53,7 @@ function cacheIdentity(input: DigestEngineInput): DigestCacheIdentity | null {
     transcriptHash: input.transcriptHash,
     provider: input.provider,
     model: input.model,
-    promptVersion: PROMPT_VERSION,
+    promptVersion: guideVersion(input.guideLanguage),
   };
 }
 
@@ -121,7 +127,7 @@ export function createDigestEngine(options: ChunkPlanOptions = {}) {
             apiKey: input.apiKey,
             model: input.model,
             instructions: SYSTEM_INSTRUCTION,
-            prompt: directDigestPrompt(input.segments),
+            prompt: directDigestPrompt(input.segments, input.guideLanguage),
             schemaName: 'video_digest_draft',
           },
           DigestDraftSchema,
@@ -174,6 +180,7 @@ export function createDigestEngine(options: ChunkPlanOptions = {}) {
             prompt: reducePrompt(
               deduplicatedOutlines,
               input.segments.map(({ id }) => id),
+              input.guideLanguage,
             ),
             schemaName: 'video_digest_draft',
           },

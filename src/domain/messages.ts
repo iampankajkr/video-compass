@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { VideoDigestSchema } from './digest';
 import { AppErrorSchema } from './errors';
 import { TranscriptSegmentSchema } from './transcript';
-import { VideoContextSchema } from './video';
 
 const identity = {
   videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
@@ -22,7 +21,23 @@ export const PanelCommandSchema = z.discriminatedUnion('type', [
     ...identity,
     operationId: z.string().min(1),
     trackId: z.string().min(1),
+    force: z.boolean().default(false),
   }),
+  z.object({ type: z.literal('GET_TRANSCRIPT'), ...identity, trackId: z.string().min(1) }),
+  z.object({
+    type: z.literal('ASK_VIDEO'),
+    ...identity,
+    trackId: z.string().min(1),
+    question: z.string().trim().min(1).max(1_000),
+    history: z
+      .array(z.object({ question: z.string().max(1_000), answer: z.string().max(6_000) }))
+      .max(6)
+      .default([]),
+  }),
+  z.object({ type: z.literal('GET_PLAYBACK'), ...identity }),
+  z.object({ type: z.literal('GET_SAVED_GUIDE'), ...identity }),
+  z.object({ type: z.literal('LIST_GUIDES') }),
+  z.object({ type: z.literal('OPEN_VIDEO'), videoId: identity.videoId.nullable() }),
   z.object({ type: z.literal('CANCEL_OPERATION'), operationId: z.string().min(1) }),
   z.object({
     type: z.literal('SEEK'),
@@ -32,7 +47,8 @@ export const PanelCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('GET_SETTINGS') }),
   z.object({
     type: z.literal('SAVE_SETTINGS'),
-    captionLanguage: z.string().trim().min(1).max(35),
+    captionLanguage: z.string().trim().min(1).max(35).optional(),
+    guideLanguage: z.string().trim().min(1).max(60).optional(),
   }),
   z.object({ type: z.literal('DISCONNECT_PROVIDER') }),
   z.object({ type: z.literal('CLEAR_CACHE'), videoId: z.string().optional() }),
@@ -48,16 +64,13 @@ export const PanelResponseSchema = z.discriminatedUnion('ok', [
 export type PanelResponse = z.infer<typeof PanelResponseSchema>;
 
 export const PanelEventSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('VIDEO_CONTEXT_UPDATED'),
-    tabId: z.number().int().nonnegative(),
-    context: VideoContextSchema.nullable(),
-  }),
+  z.object({ type: z.literal('TAB_CHANGED'), tabId: z.number().int().nonnegative() }),
   z.object({
     type: z.literal('TRANSCRIPT_READY'),
     tabId: z.number().int().nonnegative(),
     ...identity,
     operationId: z.string().min(1),
+    trackId: z.string().min(1),
     segments: z.array(TranscriptSegmentSchema),
   }),
   z.object({

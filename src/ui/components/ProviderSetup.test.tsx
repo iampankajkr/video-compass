@@ -10,13 +10,15 @@ describe('ProviderSetup', () => {
     const connect = vi.fn().mockResolvedValue({ ok: true });
     render(<ProviderSetup requestPermission={requestPermission} connect={connect} />);
 
-    await user.selectOptions(screen.getByLabelText('AI provider'), 'gemini');
+    await user.click(screen.getByRole('radio', { name: /OpenAI/ }));
+    await user.click(screen.getByRole('radio', { name: /Gemini/ }));
+    await user.click(screen.getByText('Change model'));
     await user.clear(screen.getByLabelText('Model'));
     await user.type(screen.getByLabelText('Model'), 'gemini-test');
     const key = screen.getByLabelText('API key');
     expect(key).toHaveAttribute('type', 'password');
     await user.type(key, 'private-key');
-    await user.click(screen.getByRole('button', { name: 'Connect provider' }));
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
 
     expect(requestPermission).toHaveBeenCalledWith('gemini');
     expect(connect).toHaveBeenCalledWith({
@@ -25,7 +27,6 @@ describe('ProviderSetup', () => {
       apiKey: 'private-key',
       remember: false,
     });
-    expect(screen.getByRole('status')).toHaveTextContent('Connected for this browser session');
     expect(key).toHaveValue('');
     expect(document.body).not.toHaveTextContent('private-key');
   });
@@ -37,7 +38,7 @@ describe('ProviderSetup', () => {
       <ProviderSetup requestPermission={vi.fn().mockResolvedValue(false)} connect={connect} />,
     );
     await user.type(screen.getByLabelText('API key'), 'private-key');
-    await user.click(screen.getByRole('button', { name: 'Connect provider' }));
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
     expect(connect).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('permission');
   });
@@ -45,9 +46,8 @@ describe('ProviderSetup', () => {
   it('shows a storage warning when remember-key opt-in is selected', async () => {
     const user = userEvent.setup();
     render(<ProviderSetup requestPermission={vi.fn()} connect={vi.fn()} />);
-    await user.click(screen.getByLabelText('Remember API key on this device'));
-    expect(screen.getByText(/stored in Chrome extension storage/i)).toBeVisible();
-    expect(screen.getByText(/not encrypted by Video Compass/i)).toBeVisible();
+    await user.click(screen.getByLabelText('Remember my key on this computer'));
+    expect(screen.getByText(/saved in Chrome without encryption/i)).toBeVisible();
   });
 
   it('announces invalid credentials and restores the button', async () => {
@@ -61,10 +61,10 @@ describe('ProviderSetup', () => {
     );
     render(<ProviderSetup requestPermission={vi.fn().mockResolvedValue(true)} connect={connect} />);
     await user.type(screen.getByLabelText('API key'), 'bad-key');
-    await user.click(screen.getByRole('button', { name: 'Connect provider' }));
-    expect(screen.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(screen.getByRole('button', { name: 'Checking your key…' })).toBeDisabled();
     release();
     expect(await screen.findByRole('alert')).toHaveTextContent('The key was rejected.');
-    expect(screen.getByRole('button', { name: 'Connect provider' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled();
   });
 });

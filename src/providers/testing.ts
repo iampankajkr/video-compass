@@ -12,6 +12,7 @@ const TEST_DRAFT = {
       endSegmentId: '15000-1',
       summary: 'The lesson introduces tokens and next-token prediction.',
       learningOutcome: 'Describe how token prediction trains a model.',
+      essential: true,
     },
     {
       title: 'Attention',
@@ -19,8 +20,10 @@ const TEST_DRAFT = {
       endSegmentId: '65000-2',
       summary: 'Attention connects useful context.',
       learningOutcome: 'State why attention matters.',
+      essential: false,
     },
   ],
+  suggestedQuestions: ['How does a model learn from text?'],
 };
 
 export function createTestingAdapter(): ProviderAdapter {
@@ -33,6 +36,12 @@ export function createTestingAdapter(): ProviderAdapter {
       if (input.schemaName === 'transcript_chunk_outline') {
         return schema.parse({
           points: [{ title: 'Synthetic point', segmentIds: ['0-0'], summary: 'Test point' }],
+        });
+      }
+      if (input.schemaName === 'video_answer') {
+        return schema.parse({
+          answer: 'It learns by predicting the next token.',
+          segmentIds: ['15000-1'],
         });
       }
       await new Promise((resolve) => setTimeout(resolve, 120));

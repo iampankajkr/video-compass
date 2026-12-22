@@ -102,7 +102,7 @@ describe('settings store', () => {
 
   it('stores a caption preference without changing connection secrets', async () => {
     const store = createSettingsStore(fakeBrowser.storage);
-    await store.setCaptionLanguage('fr-CA');
+    await store.savePreferences({ captionLanguage: 'fr-CA' });
     expect(await store.getPublicSettings()).toMatchObject({ captionLanguage: 'fr-CA' });
   });
 });

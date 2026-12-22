@@ -22,6 +22,14 @@ async function isQuotaError(response: Response): Promise<boolean> {
   }
 }
 
+async function isKeyError(response: Response): Promise<boolean> {
+  try {
+    return /API_KEY_INVALID|API key not valid|API key expired/i.test(await response.clone().text());
+  } catch {
+    return false;
+  }
+}
+
 export async function mapProviderError(
   provider: ProviderId,
   cause: Response | unknown,
@@ -31,10 +39,24 @@ export async function mapProviderError(
     const requestId = requestIdFrom(cause);
     const withId = (error: Omit<AppError, 'requestId'>): AppError =>
       requestId ? { ...error, requestId } : error;
+    if (cause.status === 404) {
+      return withId({
+        code: 'MODEL_UNAVAILABLE',
+        message: `${providerName} does not offer this model to your key.`,
+        retryable: false,
+      });
+    }
+    if (cause.status === 400 && !(await isKeyError(cause))) {
+      return withId({
+        code: 'PROVIDER_UNAVAILABLE',
+        message: `${providerName} could not process this request.`,
+        retryable: true,
+      });
+    }
     if (cause.status === 401 || cause.status === 403 || cause.status === 400) {
       return withId({
         code: 'KEY_INVALID',
-        message: `${providerName} rejected the credentials or model selection.`,
+        message: `${providerName} did not accept this API key.`,
         retryable: false,
       });
     }
@@ -43,9 +65,12 @@ export async function mapProviderError(
       return withId({
         code: quota ? 'PROVIDER_QUOTA_EXCEEDED' : 'PROVIDER_RATE_LIMITED',
         message: quota
-          ? `${providerName} quota is exhausted.`
+          ? provider === 'gemini'
+            ? 'You have reached the Gemini usage limit for now.'
+            : 'Your OpenAI account has no credit left.'
           : `${providerName} is rate limiting requests. Try again shortly.`,
-        retryable: !quota,
+        // Gemini uses the same status for its per-minute and daily limits.
+        retryable: !quota || provider === 'gemini',
       });
     }
     if (cause.status >= 500) {

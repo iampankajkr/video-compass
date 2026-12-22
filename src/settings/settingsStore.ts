@@ -11,9 +11,19 @@ const ConnectionSettingsSchema = z.object({
   remember: z.boolean(),
 });
 
+function defaultGuideLanguage(): string {
+  try {
+    const base = navigator.language.split('-')[0]!;
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(base) ?? 'English';
+  } catch {
+    return 'English';
+  }
+}
+
 const PublicSettingsSchema = z.object({
   connection: ConnectionSettingsSchema.nullable(),
   captionLanguage: z.string().trim().min(1).max(35),
+  guideLanguage: z.string().trim().min(1).max(60).default(defaultGuideLanguage),
 });
 
 const SecretSchema = z.object({
@@ -46,7 +56,8 @@ export type SaveConnectionInput = {
   validated: boolean;
 };
 
-const DEFAULT_SETTINGS: PublicSettings = { connection: null, captionLanguage: 'en' };
+const defaultSettings = (): PublicSettings =>
+  PublicSettingsSchema.parse({ connection: null, captionLanguage: 'en' });
 
 export function createSettingsStore(storage: ExtensionStorage) {
   const requireSession = () => {
@@ -57,7 +68,7 @@ export function createSettingsStore(storage: ExtensionStorage) {
   const getPublicSettings = async (): Promise<PublicSettings> => {
     const stored = await storage.local.get(PUBLIC_SETTINGS_KEY);
     const parsed = PublicSettingsSchema.safeParse(stored[PUBLIC_SETTINGS_KEY]);
-    return parsed.success ? parsed.data : { ...DEFAULT_SETTINGS };
+    return parsed.success ? parsed.data : defaultSettings();
   };
 
   return {
@@ -118,10 +129,17 @@ export function createSettingsStore(storage: ExtensionStorage) {
       });
     },
 
-    async setCaptionLanguage(captionLanguage: string): Promise<void> {
+    async savePreferences(preferences: {
+      captionLanguage?: string | undefined;
+      guideLanguage?: string | undefined;
+    }): Promise<void> {
       const current = await getPublicSettings();
       await storage.local.set({
-        [PUBLIC_SETTINGS_KEY]: PublicSettingsSchema.parse({ ...current, captionLanguage }),
+        [PUBLIC_SETTINGS_KEY]: PublicSettingsSchema.parse({
+          ...current,
+          captionLanguage: preferences.captionLanguage ?? current.captionLanguage,
+          guideLanguage: preferences.guideLanguage ?? current.guideLanguage,
+        }),
       });
     },
 

@@ -7,6 +7,7 @@ export const CaptionProbeResultSchema = z.discriminatedUnion('ok', [
     ok: z.literal(true),
     video: VideoRefSchema,
     tracks: z.array(CaptionTrackSourceSchema).min(1),
+    defaultTrackId: z.string().min(1).nullable().default(null),
   }),
   z.object({ ok: z.literal(false), error: AppErrorSchema }),
 ]);
@@ -76,6 +77,11 @@ export async function probeYouTubePage(videoId: string): Promise<CaptionProbeRes
       return fail('CAPTION_SCHEMA_CHANGED', 'YouTube changed its caption manifest format.');
     }
 
+    const audioTracks = Array.isArray(renderer.audioTracks) ? renderer.audioTracks : [];
+    const defaultAudioIndex = Number(renderer.defaultAudioTrackIndex ?? 0);
+    const defaultIndex = asRecord(audioTracks[defaultAudioIndex])?.defaultCaptionTrackIndex;
+    let defaultTrackId: string | null = null;
+
     const tracks = renderer.captionTracks.flatMap((rawTrack, index) => {
       const track = asRecord(rawTrack);
       const baseUrl = asText(track?.baseUrl);
@@ -87,9 +93,11 @@ export async function probeYouTubePage(videoId: string): Promise<CaptionProbeRes
       } catch {
         return [];
       }
+      const id = asText(track.vssId) ?? `${languageCode}-${track.kind === 'asr' ? 'auto' : index}`;
+      if (index === defaultIndex) defaultTrackId = id;
       return [
         {
-          id: asText(track.vssId) ?? `${languageCode}-${track.kind === 'asr' ? 'auto' : index}`,
+          id,
           languageCode,
           languageName,
           kind: track.kind === 'asr' ? ('automatic' as const) : ('manual' as const),
@@ -112,6 +120,7 @@ export async function probeYouTubePage(videoId: string): Promise<CaptionProbeRes
         durationMs: Math.round(durationSeconds * 1_000),
       },
       tracks,
+      defaultTrackId: tracks.length === 1 ? tracks[0]!.id : defaultTrackId,
     };
   };
 

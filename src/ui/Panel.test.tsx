@@ -1,118 +1,218 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { PanelController } from './hooks/usePanelController';
 import { Panel } from './Panel';
+import type { VideoSession } from './state/panelReducer';
 
-const context = {
-  video: {
-    videoId: 'abc123DEF45',
-    title: 'Introduction to LLMs',
-    url: 'https://www.youtube.com/watch?v=abc123DEF45',
-    durationMs: 125_000,
-  },
-  tracks: [
-    {
-      id: 'en-auto',
-      languageCode: 'en',
-      languageName: 'English',
-      kind: 'automatic' as const,
-      isTranslatable: true,
-    },
-    {
-      id: 'es',
-      languageCode: 'es',
-      languageName: 'Spanish',
-      kind: 'manual' as const,
-      isTranslatable: true,
-    },
-  ],
-  selectedTrackId: 'en-auto',
+const video = {
+  videoId: 'abc123DEF45',
+  title: 'Introduction to LLMs',
+  url: 'https://www.youtube.com/watch?v=abc123DEF45',
+  durationMs: 600_000,
 };
+const track = (id: string, languageName: string, kind: 'manual' | 'automatic') => ({
+  id,
+  languageCode: id,
+  languageName,
+  kind,
+  isTranslatable: true,
+});
+const chapter = (title: string, startMs: number, essential: boolean) => ({
+  title,
+  startMs,
+  endMs: startMs + 60_000,
+  summary: `${title} explained.`,
+  learningOutcome: `Define ${title}.`,
+  sourceSegmentIds: ['s1'],
+  essential,
+});
 const digest = {
-  video: context.video,
+  video,
   transcriptLanguage: 'en',
   generatedAt: '2026-09-28T00:00:00.000Z',
-  provider: 'openai' as const,
+  provider: 'gemini' as const,
   model: 'chosen-model',
   summary: 'A clear introduction to language models.',
-  keyIdeas: ['Tokens', 'Prediction'],
+  keyIdeas: ['Models predict tokens'],
   intendedAudience: 'Beginners',
   learningOutcomes: ['Explain token prediction'],
-  chapters: [
-    {
-      title: 'Tokens',
-      startMs: 65_000,
-      endMs: 90_000,
-      summary: 'Token basics.',
-      learningOutcome: 'Define tokens.',
-      sourceSegmentIds: ['s1'],
-    },
-  ],
+  chapters: [chapter('Tokens', 0, true), chapter('History', 180_000, false)],
+  suggestedQuestions: ['What is a token?'],
 };
+const segments = [
+  { id: 's1', startMs: 0, durationMs: 5_000, text: 'Tokens are model inputs.' },
+  { id: 's2', startMs: 200_000, durationMs: 5_000, text: 'Attention connects context.' },
+];
 
-function controller(state: PanelController['state']): PanelController {
-  return {
-    state,
+function setup(
+  session: Partial<VideoSession> | null = {},
+  overrides: Partial<PanelController> = {},
+): PanelController {
+  const controller = {
+    settings: {
+      connection: { provider: 'gemini', model: 'chosen-model', remember: true },
+      hasKey: true,
+      captionLanguage: 'en',
+      guideLanguage: 'English',
+    },
+    screen: { kind: 'video', videoId: video.videoId },
+    session: session && {
+      context: {
+        video,
+        tracks: [track('en', 'English', 'automatic'), track('es', 'Spanish', 'manual')],
+        selectedTrackId: 'en',
+      },
+      digest: null,
+      work: null,
+      guideError: null,
+      transcript: { status: 'idle' },
+      chat: [],
+      replacedTrackId: null,
+      ...session,
+    },
+    library: [],
     refresh: vi.fn(),
+    seek: vi.fn(),
+    readPlayback: vi.fn().mockResolvedValue(190_000),
+    loadTranscript: vi.fn(),
     generate: vi.fn(),
     cancel: vi.fn(),
-    seek: vi.fn(),
     selectTrack: vi.fn(),
+    ask: vi.fn(),
+    openVideo: vi.fn(),
+    removeGuide: vi.fn(),
+    savePreferences: vi.fn(),
     requestPermission: vi.fn(),
     connect: vi.fn(),
-    setCaptionLanguage: vi.fn(),
     disconnect: vi.fn(),
-    clearCache: vi.fn(),
+    ...overrides,
   } as unknown as PanelController;
+  render(<Panel controller={controller} />);
+  return controller;
 }
+const tab = (name: string) => screen.getByRole('tab', { name });
 
-describe('learning side panel', () => {
-  it('shows caption provenance and starts generation', async () => {
+describe('panel', () => {
+  it('starts a guide and changes captions', async () => {
     const user = userEvent.setup();
-    const value = controller({
-      status: 'ready',
-      connection: { provider: 'openai', model: 'chosen-model', remember: false },
-      captionLanguage: 'en',
-      context,
-    });
-    render(<Panel controller={value} />);
-    expect(screen.getByText('Automatic captions')).toBeVisible();
+    const controller = setup();
     await user.selectOptions(screen.getByLabelText('Captions'), 'es');
-    expect(value.selectTrack).toHaveBeenCalledWith('es');
-    await user.click(screen.getByRole('button', { name: 'Create learning guide' }));
-    expect(value.generate).toHaveBeenCalled();
+    expect(controller.selectTrack).toHaveBeenCalledWith('es');
+    await user.click(screen.getByRole('button', { name: 'Create guide' }));
+    expect(controller.generate).toHaveBeenCalled();
   });
 
-  it('switches result tabs, filters locally, and seeks from timestamps', async () => {
+  it('offers the transcript to someone without a key', async () => {
     const user = userEvent.setup();
-    const value = controller({
-      status: 'complete',
-      connection: { provider: 'openai', model: 'chosen-model', remember: false },
-      captionLanguage: 'en',
-      context,
-      operationId: 'op-1',
-      digest,
-      cached: true,
-      segments: [
-        { id: 's1', startMs: 65_000, durationMs: 5_000, text: 'Tokens are model inputs.' },
-        { id: 's2', startMs: 75_000, durationMs: 5_000, text: 'Attention connects context.' },
+    const controller = setup(
+      {},
+      {
+        settings: {
+          connection: null,
+          hasKey: false,
+          captionLanguage: 'en',
+          guideLanguage: 'English',
+        },
+      },
+    );
+    expect(screen.queryByRole('button', { name: 'Create guide' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Search the transcript' }));
+    expect(controller.loadTranscript).toHaveBeenCalled();
+  });
+
+  it('filters to essential chapters, marks the current one, and jumps', async () => {
+    const user = userEvent.setup();
+    const controller = setup({ digest });
+    expect(await screen.findByText('Now: History')).toBeInTheDocument();
+    expect(screen.getByText(/Short on time/)).toHaveTextContent('3 min of 10 min');
+    await user.click(screen.getByRole('switch', { name: 'Essentials only' }));
+    expect(screen.queryByText('History explained.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Jump to 0:00 — Tokens' }));
+    expect(controller.seek).toHaveBeenCalledWith(0);
+    await user.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(controller.generate).toHaveBeenCalledWith(true);
+  });
+
+  it('asks suggested and typed questions, and links answers to the video', async () => {
+    const user = userEvent.setup();
+    const controller = setup({ digest });
+    await user.click(tab('Ask'));
+    await user.click(screen.getByRole('button', { name: 'What is a token?' }));
+    expect(controller.ask).toHaveBeenCalledWith('What is a token?');
+    await user.type(screen.getByLabelText('Your question'), 'Who is this for?{Enter}');
+    expect(controller.ask).toHaveBeenLastCalledWith('Who is this for?');
+  });
+
+  it('jumps to the moment an answer cites', async () => {
+    const user = userEvent.setup();
+    const controller = setup({
+      chat: [
+        {
+          id: 'q1',
+          question: 'Why?',
+          answer: { answer: 'Because.', citations: [{ startMs: 200_000, text: 'Attention.' }] },
+        },
       ],
     });
-    render(<Panel controller={value} />);
-    expect(screen.getByText('Saved result')).toBeVisible();
-    expect(screen.getByText(digest.summary)).toBeVisible();
+    await user.click(tab('Ask'));
+    await user.click(screen.getByRole('button', { name: 'Jump to 3:20' }));
+    expect(controller.seek).toHaveBeenCalledWith(200_000);
+  });
 
-    await user.click(screen.getByRole('tab', { name: 'Timeline' }));
-    await user.click(screen.getByRole('button', { name: 'Jump to 1:05 — Tokens' }));
-    expect(value.seek).toHaveBeenCalledWith(65_000);
-
-    await user.click(screen.getByRole('tab', { name: 'Transcript' }));
+  it('searches the transcript', async () => {
+    const user = userEvent.setup();
+    setup({ transcript: { status: 'ready', segments } });
+    await user.click(tab('Transcript'));
     await user.type(screen.getByLabelText('Search transcript'), 'attention');
-    expect(screen.getByText('Attention connects context.')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('1 match');
     expect(screen.queryByText('Tokens are model inputs.')).not.toBeInTheDocument();
-    await user.clear(screen.getByLabelText('Search transcript'));
-    await user.type(screen.getByLabelText('Search transcript'), 'missing');
-    expect(screen.getByText(/No transcript lines match/)).toBeVisible();
+    await user.type(screen.getByLabelText('Search transcript'), 'xyz');
+    expect(screen.getByRole('status')).toHaveTextContent('Nobody says');
+  });
+
+  it('moves between tabs with the arrow keys', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(tab('Guide'));
+    await user.keyboard('{ArrowRight}');
+    expect(tab('Ask')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Ask')).toHaveFocus();
+  });
+
+  it('explains a failure and retries', async () => {
+    const user = userEvent.setup();
+    const controller = setup({
+      guideError: { code: 'PROVIDER_RATE_LIMITED', message: 'x', retryable: true },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Wait about a minute');
+    await user.click(within(screen.getByRole('alert')).getByRole('button'));
+    expect(controller.generate).toHaveBeenCalledWith(false);
+  });
+
+  it('names a substituted caption language', () => {
+    setup({ replacedTrackId: 'es' });
+    expect(screen.getByText(/only shares the English transcript/)).toHaveTextContent(
+      'instead of Spanish',
+    );
+  });
+
+  it('lists saved guides when no video is open, and confirms before deleting all', async () => {
+    const user = userEvent.setup();
+    const controller = setup(null, {
+      screen: {
+        kind: 'empty',
+        error: { code: 'UNSUPPORTED_PAGE', message: 'x', retryable: false },
+      },
+      library: [digest],
+    });
+    expect(screen.getByRole('heading', { name: 'Open a YouTube video' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /^Introduction to LLMs/ }));
+    expect(controller.openVideo).toHaveBeenCalledWith(video.videoId);
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Delete all saved guides' }));
+    expect(controller.removeGuide).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Delete all' }));
+    expect(controller.removeGuide).toHaveBeenCalledWith(null);
   });
 });

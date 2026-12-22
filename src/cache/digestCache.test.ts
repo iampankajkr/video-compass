@@ -35,8 +35,10 @@ const digest = {
       summary: 'Chapter',
       learningOutcome: 'Learn',
       sourceSegmentIds: ['s1'],
+      essential: false,
     },
   ],
+  suggestedQuestions: [],
 };
 
 beforeEach(() => fakeBrowser.reset());
@@ -50,6 +52,25 @@ describe('digest cache', () => {
 
     await fakeBrowser.storage.local.set({ videoCompassDigestCache: { broken: true } });
     await expect(cache.get(identity)).resolves.toBeNull();
+  });
+
+  it('lists the newest guide per video and reads guides from earlier versions', async () => {
+    const cache = createDigestCache(fakeBrowser.storage.local);
+    const older: Partial<typeof digest> = { ...digest };
+    delete older.suggestedQuestions;
+    const entry = (videoId: string, cachedAt: string, summary: string) => ({
+      identity: { ...identity, videoId },
+      digest: { ...older, summary, video: { ...digest.video, videoId } },
+      cachedAt,
+    });
+    await fakeBrowser.storage.local.set({
+      videoCompassDigestCache: {
+        a: entry('abc123DEF45', '2026-01-01T00:00:00.000Z', 'Old'),
+        b: entry('abc123DEF45', '2026-01-03T00:00:00.000Z', 'New'),
+        c: entry('xyz987LMN01', '2026-01-02T00:00:00.000Z', 'Other'),
+      },
+    });
+    expect((await cache.list()).map(({ summary }) => summary)).toEqual(['New', 'Other']);
   });
 
   it('clears one video or the complete cache', async () => {

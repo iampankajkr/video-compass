@@ -6,6 +6,7 @@ import { createOpenAIAdapter } from '../src/providers/openai';
 import { containsProviderPermission } from '../src/providers/permissions';
 import { createTestingAdapter } from '../src/providers/testing';
 import { createSettingsStore } from '../src/settings/settingsStore';
+import { answerQuestion } from '../src/summarization/answerEngine';
 import { createDigestEngine } from '../src/summarization/digestEngine';
 import { hashTranscript } from '../src/transcript/hashTranscript';
 import { executeCaptionProbe } from '../src/youtube/executeProbe';
@@ -19,13 +20,40 @@ export default defineBackground(() => {
     gemini: createGeminiAdapter(),
   };
   const router = createBackgroundRouter({
-    getActiveTab: async () => {
-      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    getActiveTab: async (windowId) => {
+      const [tab] = await browser.tabs.query({
+        active: true,
+        ...(windowId === undefined ? { lastFocusedWindow: true } : { windowId }),
+      });
       if (tab?.id === undefined) throw new Error('No active tab.');
       return tab.url ? { id: tab.id, url: tab.url } : { id: tab.id };
     },
+    openVideo: async (url, windowId) => {
+      const [tab] = await browser.tabs.query({
+        active: true,
+        ...(windowId === undefined ? { lastFocusedWindow: true } : { windowId }),
+      });
+      // Only a YouTube tab is reused. Other pages may hold unsaved work.
+      if (tab?.id !== undefined && tab.url?.startsWith('https://www.youtube.com/')) {
+        await browser.tabs.update(tab.id, { url });
+      } else {
+        await browser.tabs.create({ url, ...(windowId === undefined ? {} : { windowId }) });
+      }
+    },
+    wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
     probe: executeCaptionProbe,
-    sendToTab: (tabId, message) => browser.tabs.sendMessage(tabId, message),
+    sendToTab: async (tabId, message) => {
+      try {
+        return await browser.tabs.sendMessage(tabId, message);
+      } catch {
+        // Tabs opened before the extension was installed or updated have no content script yet.
+        await browser.scripting.executeScript({
+          target: { tabId },
+          files: ['/content-scripts/youtube.js'],
+        });
+        return browser.tabs.sendMessage(tabId, message);
+      }
+    },
     emit: (event) =>
       browser.runtime
         .sendMessage(event)
@@ -40,6 +68,11 @@ export default defineBackground(() => {
         onProgress,
         signal,
       ),
+    answerQuestion: (input) =>
+      answerQuestion({
+        ...input,
+        adapter: input.adapter as (typeof adapters)[keyof typeof adapters],
+      }),
     cache,
     hash: hashTranscript,
   });

@@ -34,24 +34,32 @@ const digest = {
       summary: 'Tokens.',
       learningOutcome: 'Explain tokens.',
       sourceSegmentIds: ['s1'],
+      essential: true,
     },
   ],
+  suggestedQuestions: [],
 };
 
 function dependencies(overrides: Partial<RouterDependencies> = {}): RouterDependencies {
   return {
     getActiveTab: vi.fn().mockResolvedValue({ id: 7, url: video.url }),
-    probe: vi.fn().mockResolvedValue({ ok: true, video, tracks: [track] }),
+    probe: vi
+      .fn()
+      .mockResolvedValue({ ok: true, video, tracks: [track], defaultTrackId: track.id }),
     sendToTab: vi.fn().mockResolvedValue({ ok: true, segments }),
     emit: vi.fn(),
+    openVideo: vi.fn(),
+    wait: vi.fn().mockResolvedValue(undefined),
+    answerQuestion: vi.fn().mockResolvedValue({ answer: 'Tokens.', citations: [] }),
     settings: {
       getPublicSettings: vi.fn().mockResolvedValue({
         connection: { provider: 'openai', model: 'chosen-model', remember: false },
         captionLanguage: 'en',
+        guideLanguage: 'English',
       }),
       getApiKey: vi.fn().mockResolvedValue('secret'),
       saveConnection: vi.fn(),
-      setCaptionLanguage: vi.fn(),
+      savePreferences: vi.fn(),
       forgetConnection: vi.fn(),
     },
     hasProviderPermission: vi.fn().mockResolvedValue(true),
@@ -59,6 +67,7 @@ function dependencies(overrides: Partial<RouterDependencies> = {}): RouterDepend
     generateDigest: vi.fn().mockResolvedValue(digest),
     cache: {
       get: vi.fn().mockResolvedValue(null),
+      list: vi.fn().mockResolvedValue([digest]),
       put: vi.fn(),
       clearVideo: vi.fn(),
       clearAll: vi.fn(),
@@ -128,11 +137,57 @@ describe('background router', () => {
       type: 'FETCH_TRANSCRIPT',
       videoId: video.videoId,
       track,
+      durationMs: video.durationMs,
     });
     expect(deps.cache.put).toHaveBeenCalled();
     expect(deps.emit).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'DIGEST_READY', tabId: 7 }),
     );
+  });
+
+  it('selects the preferred caption language instead of the first track', async () => {
+    const arabic = { ...track, id: 'ar-manual', languageCode: 'ar', languageName: 'Arabic' };
+    const probe = vi
+      .fn()
+      .mockResolvedValue({ ok: true, video, tracks: [arabic, track], defaultTrackId: track.id });
+    const response = await createBackgroundRouter(dependencies({ probe })).handle({
+      type: 'GET_VIDEO_CONTEXT',
+    });
+    expect(response).toMatchObject({ ok: true, data: { selectedTrackId: track.id } });
+  });
+
+  it('labels a panel transcript with the default track, not the requested one', async () => {
+    const arabic = { ...track, id: 'ar-manual', languageCode: 'ar', languageName: 'Arabic' };
+    const deps = dependencies({
+      probe: vi
+        .fn()
+        .mockResolvedValue({ ok: true, video, tracks: [arabic, track], defaultTrackId: track.id }),
+      sendToTab: vi.fn().mockResolvedValue({ ok: true, source: 'panel', segments }),
+    });
+    await createBackgroundRouter(deps).handle({
+      type: 'GENERATE_DIGEST',
+      videoId: video.videoId,
+      operationId: 'op-panel',
+      trackId: arabic.id,
+    });
+    expect(deps.emit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'TRANSCRIPT_READY', trackId: track.id }),
+    );
+  });
+
+  it('passes the specific caption failure through to the panel', async () => {
+    const error = { code: 'CAPTIONS_UNAVAILABLE', message: 'No transcript.', retryable: true };
+    const deps = dependencies({ sendToTab: vi.fn().mockResolvedValue({ ok: false, error }) });
+    await createBackgroundRouter(deps).handle({
+      type: 'GENERATE_DIGEST',
+      videoId: video.videoId,
+      operationId: 'op-failed',
+      trackId: track.id,
+    });
+    expect(deps.emit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'OPERATION_FAILED', error }),
+    );
+    expect(deps.generateDigest).not.toHaveBeenCalled();
   });
 
   it('never emits or caches a stale result after a video change', async () => {
@@ -152,5 +207,85 @@ describe('background router', () => {
     await generation;
     expect(deps.cache.put).not.toHaveBeenCalled();
     expect(deps.emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'DIGEST_READY' }));
+  });
+
+  it('waits for YouTube to finish switching to the new video', async () => {
+    const stale = {
+      ok: false,
+      error: { code: 'VIDEO_CHANGED', message: 'Changed.', retryable: true },
+    };
+    const probe = vi
+      .fn()
+      .mockResolvedValueOnce(stale)
+      .mockResolvedValueOnce(stale)
+      .mockResolvedValue({ ok: true, video, tracks: [track], defaultTrackId: track.id });
+    await expect(
+      createBackgroundRouter(dependencies({ probe })).handle({ type: 'GET_VIDEO_CONTEXT' }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(probe).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['https://www.youtube.com/', 'UNSUPPORTED_PAGE'],
+    ['https://www.youtube.com/shorts/abc123DEF45', 'UNSUPPORTED_VIDEO_STATE'],
+    [undefined, 'UNSUPPORTED_PAGE'],
+  ])('explains why %s has no video', async (url, code) => {
+    const getActiveTab = vi.fn().mockResolvedValue({ id: 7, url });
+    await expect(
+      createBackgroundRouter(dependencies({ getActiveTab })).handle({ type: 'GET_VIDEO_CONTEXT' }),
+    ).resolves.toMatchObject({ ok: false, error: { code } });
+  });
+
+  it('acts on the window the panel belongs to', async () => {
+    const deps = dependencies();
+    await createBackgroundRouter(deps).handle({ type: 'GET_VIDEO_CONTEXT', windowId: 42 });
+    expect(deps.getActiveTab).toHaveBeenCalledWith(42);
+  });
+
+  it('serves the transcript without an AI key and reads it only once', async () => {
+    const deps = dependencies();
+    vi.mocked(deps.settings.getApiKey).mockResolvedValue(null);
+    const router = createBackgroundRouter(deps);
+    const command = { type: 'GET_TRANSCRIPT', videoId: video.videoId, trackId: track.id };
+    await expect(router.handle(command)).resolves.toMatchObject({ ok: true, data: { segments } });
+    await router.handle(command);
+    expect(deps.sendToTab).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a question, and does not touch the page without a key', async () => {
+    const command = {
+      type: 'ASK_VIDEO',
+      videoId: video.videoId,
+      trackId: track.id,
+      question: 'What is a token?',
+    };
+    const deps = dependencies();
+    await expect(createBackgroundRouter(deps).handle(command)).resolves.toMatchObject({
+      ok: true,
+      data: { answer: 'Tokens.' },
+    });
+    const locked = dependencies();
+    vi.mocked(locked.settings.getApiKey).mockResolvedValue(null);
+    await expect(createBackgroundRouter(locked).handle(command)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'KEY_MISSING' },
+    });
+    expect(locked.sendToTab).not.toHaveBeenCalled();
+  });
+
+  it('writes a new guide when asked to redo one that is saved', async () => {
+    const deps = dependencies();
+    vi.mocked(deps.cache.get).mockResolvedValue(digest);
+    const router = createBackgroundRouter(deps);
+    const command = {
+      type: 'GENERATE_DIGEST',
+      videoId: video.videoId,
+      operationId: 'op',
+      trackId: track.id,
+    };
+    await router.handle(command);
+    expect(deps.generateDigest).not.toHaveBeenCalled();
+    await router.handle({ ...command, force: true });
+    expect(deps.generateDigest).toHaveBeenCalledTimes(1);
   });
 });

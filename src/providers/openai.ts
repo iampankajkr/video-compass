@@ -1,6 +1,7 @@
-import { z } from 'zod';
+import type { z } from 'zod';
 import { AppErrorSchema } from '../domain/errors';
 import { invalidModelOutput, mapProviderError } from './providerErrors';
+import { portableJsonSchema } from './portableSchema';
 import type {
   ProviderAdapter,
   ProviderConnectionInput,
@@ -52,7 +53,7 @@ export function createOpenAIAdapter(fetchImpl: typeof fetch = fetch): ProviderAd
               type: 'json_schema',
               name: input.schemaName,
               strict: true,
-              schema: z.toJSONSchema(schema),
+              schema: portableJsonSchema(schema),
             },
           },
         }),

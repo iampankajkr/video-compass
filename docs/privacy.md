@@ -6,8 +6,8 @@ Video Compass reads the active video's public player metadata, available caption
 
 ## Where data goes
 
-- **YouTube:** caption requests go to the signed URL supplied by the active YouTube player.
-- **Selected provider:** caption text, segment IDs, and fixed summarization instructions go directly from the extension background worker to OpenAI or Gemini.
+- **YouTube:** caption requests go to the signed URL supplied by the active YouTube player. If that returns nothing, the transcript is read from YouTube's own transcript panel on the page.
+- **Selected provider:** when you create a guide or ask a question, the caption text, segment IDs, your question with recent questions and answers about that video, and fixed instructions go directly from the extension background worker to OpenAI or Gemini.
 - **Project operator:** nothing. This repository includes no hosted API, analytics endpoint, telemetry, or project-owned database.
 
 ## Storage
@@ -15,11 +15,11 @@ Video Compass reads the active video's public player metadata, available caption
 - API keys use `chrome.storage.session` by default.
 - Remembered keys use `chrome.storage.local` only after explicit opt-in. Video Compass does not add encryption to that storage.
 - Public settings and generated digests use extension-local storage.
-- Disconnect removes both session and persistent copies of the key. Clear summaries removes the digest cache.
+- Disconnect removes both session and persistent copies of the key. Guides can be deleted one at a time or all together. Questions and answers are kept in memory only while the panel is open.
 
 ## Provider behavior
 
-OpenAI generation requests set `store: false`. Gemini requests use the configured generate-content endpoint. Provider retention, abuse monitoring, billing, and account policies still apply; consult the chosen provider's terms.
+OpenAI generation requests set `store: false`. Gemini requests use the configured generate-content endpoint. Provider retention, abuse monitoring, billing, and account policies still apply; consult the chosen provider's terms. On Gemini's free tier, Google may use submitted content to improve its products.
 
 ## Permissions
 

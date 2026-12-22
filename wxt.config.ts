@@ -7,7 +7,7 @@ export default defineConfig({
     return {
       name: 'Video Compass',
       description:
-        'Turn YouTube captions into grounded summaries and a clickable learning timeline.',
+        'See what is in a YouTube video before you watch it: a short guide, answers and a searchable transcript.',
       minimum_chrome_version: '114',
       permissions: ['sidePanel', 'storage', 'scripting'],
       host_permissions: [

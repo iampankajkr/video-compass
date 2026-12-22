@@ -1,50 +1,112 @@
-import type { ProviderId } from '../../domain/digest';
+import { useState } from 'react';
+import { PROVIDER_CONFIGS } from '../../providers/config';
+import type { Settings } from '../state/panelReducer';
+import { LANGUAGES, withCurrent } from '../utils/languages';
 import { ProviderSetup, type ProviderSetupProps } from './ProviderSetup';
 
 export type SettingsViewProps = ProviderSetupProps & {
-  connected: { provider: ProviderId; model: string; remember: boolean } | null;
-  captionLanguage: string;
-  onLanguageChange(language: string): Promise<void>;
-  onDisconnect(): Promise<void>;
-  onClearCache(): Promise<void>;
+  settings: Settings;
+  guideCount: number;
+  onPreferences(preferences: { captionLanguage?: string; guideLanguage?: string }): void;
+  onDisconnect(): void;
+  onClearGuides(): void;
 };
 
 export function SettingsView({
-  connected,
-  captionLanguage,
-  onLanguageChange,
+  settings,
+  guideCount,
+  onPreferences,
   onDisconnect,
-  onClearCache,
-  ...setupProps
+  onClearGuides,
+  ...setup
 }: SettingsViewProps) {
+  const [confirming, setConfirming] = useState(false);
+  const { connection, hasKey, captionLanguage, guideLanguage } = settings;
+  const guideOptions = withCurrent(
+    LANGUAGES.map(([, name]) => [name, name] as const),
+    guideLanguage,
+  );
   return (
-    <section className="settings-view" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
-      {connected ? (
-        <div className="settings-card">
-          <p>
-            Connected to <strong>{connected.provider === 'openai' ? 'OpenAI' : 'Gemini'}</strong>{' '}
-            with {connected.model}.
-          </p>
-          <label>
-            <span>Preferred caption language</span>
-            <input
-              value={captionLanguage}
-              onChange={(event) => void onLanguageChange(event.target.value)}
-            />
-          </label>
-          <div className="button-row">
-            <button type="button" onClick={() => void onClearCache()}>
-              Clear summaries
-            </button>
-            <button type="button" className="danger-button" onClick={() => void onDisconnect()}>
-              Disconnect provider
+    <div className="settings">
+      <section>
+        <h2>AI key</h2>
+        {connection && hasKey ? (
+          <div className="connected">
+            <div>
+              <p className="connected-name">
+                {PROVIDER_CONFIGS[connection.provider].displayName} is connected
+              </p>
+              <p className="hint">
+                {connection.model} ·{' '}
+                {connection.remember ? 'Remembered on this computer' : 'Until you close Chrome'}
+              </p>
+            </div>
+            <button className="button" type="button" onClick={onDisconnect}>
+              Disconnect
             </button>
           </div>
+        ) : (
+          <ProviderSetup {...setup} />
+        )}
+      </section>
+      <section>
+        <h2>Languages</h2>
+        <div className="field">
+          <label htmlFor="guide-language">Write guides in</label>
+          <select
+            id="guide-language"
+            value={guideLanguage}
+            onChange={(event) => onPreferences({ guideLanguage: event.target.value })}
+          >
+            {guideOptions.map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </select>
         </div>
-      ) : (
-        <ProviderSetup {...setupProps} />
-      )}
-    </section>
+        <div className="field">
+          <label htmlFor="caption-language">Prefer captions in</label>
+          <select
+            id="caption-language"
+            value={captionLanguage}
+            onChange={(event) => onPreferences({ captionLanguage: event.target.value })}
+          >
+            {withCurrent(LANGUAGES, captionLanguage).map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </section>
+      <section>
+        <h2>Saved guides</h2>
+        {guideCount === 0 ? (
+          <p className="hint">No guides saved yet.</p>
+        ) : confirming ? (
+          <div className="confirm">
+            <p>Delete all {guideCount} saved guides? This cannot be undone.</p>
+            <button
+              className="button danger"
+              type="button"
+              onClick={() => {
+                onClearGuides();
+                setConfirming(false);
+              }}
+            >
+              Delete all
+            </button>
+            <button className="button" type="button" onClick={() => setConfirming(false)}>
+              Keep them
+            </button>
+          </div>
+        ) : (
+          <button className="button" type="button" onClick={() => setConfirming(true)}>
+            Delete all saved guides
+          </button>
+        )}
+      </section>
+    </div>
   );
 }
