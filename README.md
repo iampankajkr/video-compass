@@ -31,23 +31,20 @@ Timestamps are never written by the AI. It points to caption lines, and the exte
 
 ## Install
 
-### From a GitHub release
-
-1. Download the Chrome ZIP from the latest GitHub Release and extract it.
-2. Open `chrome://extensions`.
-3. Enable **Developer mode**.
-4. Choose **Load unpacked** and select the extracted folder.
-5. Open a captioned YouTube video and click the Video Compass toolbar icon.
-
-### From source
+Video Compass is not in the Chrome Web Store yet, so build it from source. You need Node.js 22+ and pnpm 11.
 
 ```bash
+git clone https://github.com/iampankajkr/video-compass.git
+cd video-compass
 corepack enable
 pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Load `.output/chrome-mv3` from `chrome://extensions`.
+1. Open `chrome://extensions`.
+2. Enable **Developer mode**.
+3. Choose **Load unpacked** and select the `.output/chrome-mv3` folder.
+4. Open a captioned YouTube video and click the Video Compass toolbar icon.
 
 ## Connect a provider
 
