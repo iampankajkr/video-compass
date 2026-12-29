@@ -12,6 +12,9 @@ YouTube captions are the least stable boundary in Video Compass. There is no sup
 6. Only sanitized video metadata and caption-track fields cross into extension code. The signed `baseUrl` stays out of panel messages.
 7. Immediately before generation, the worker repeats the probe and confirms that the selected track still belongs to the current video.
 8. The content script requests `fmt=json3`, parses timed events, normalizes rolling automatic captions, and returns segment IDs, text, and timing.
+9. If that request returns nothing, it opens YouTube's transcript panel, reads the rows as they are, and closes it. Requests for the same video that overlap share one read.
+
+The probe also reads `microformat.playerMicroformatRenderer.category`. `Music` opens the Lyrics view; if the field disappears, songs open with the guide like any other video.
 
 ## Changes that can break it
 
@@ -19,6 +22,7 @@ YouTube captions are the least stable boundary in Video Compass. There is no sup
 - Removal or behavior changes in `getPlayerResponse()`
 - InnerTube configuration, endpoint, or authentication changes
 - Caption-track manifest field changes
+- Changes to the transcript panel's elements, or to the category in the player response
 - Signed caption URLs requiring different credentials or becoming single-use
 - Removal or format changes to JSON3 caption events
 - Stricter main-world script execution or content-security behavior

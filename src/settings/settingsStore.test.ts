@@ -105,6 +105,20 @@ describe('settings store', () => {
     await store.savePreferences({ captionLanguage: 'fr-CA' });
     expect(await store.getPublicSettings()).toMatchObject({ captionLanguage: 'fr-CA' });
   });
+
+  it('changes the model without asking for the key again', async () => {
+    const store = createSettingsStore(fakeBrowser.storage);
+    await store.saveConnection({
+      provider: 'gemini',
+      model: 'gemini-3.8-flash',
+      apiKey: 'secret-value',
+      remember: false,
+      validated: true,
+    });
+    await store.savePreferences({ model: 'gemini-3.5-flash-lite' });
+    expect((await store.getPublicSettings()).connection?.model).toBe('gemini-3.5-flash-lite');
+    expect(await store.getApiKey()).toBe('secret-value');
+  });
 });
 
 describe('provider host permissions', () => {

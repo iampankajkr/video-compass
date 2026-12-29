@@ -132,6 +132,7 @@ export function createSettingsStore(storage: ExtensionStorage) {
     async savePreferences(preferences: {
       captionLanguage?: string | undefined;
       guideLanguage?: string | undefined;
+      model?: string | undefined;
     }): Promise<void> {
       const current = await getPublicSettings();
       await storage.local.set({
@@ -139,6 +140,10 @@ export function createSettingsStore(storage: ExtensionStorage) {
           ...current,
           captionLanguage: preferences.captionLanguage ?? current.captionLanguage,
           guideLanguage: preferences.guideLanguage ?? current.guideLanguage,
+          connection: current.connection && {
+            ...current.connection,
+            model: preferences.model ?? current.connection.model,
+          },
         }),
       });
     },

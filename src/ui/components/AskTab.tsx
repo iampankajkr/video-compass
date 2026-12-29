@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import type { Settings, VideoSession } from '../state/panelReducer';
 import { describeError } from '../utils/describeError';
 import { formatTime } from '../utils/formatTime';
+import { Elapsed } from './Elapsed';
 import { Icon } from './Icon';
+import { ErrorDetail } from './Notice';
 
-const STARTERS = ['What is the main point?', 'What should I do after watching this?'];
+const SONG_STARTERS = ['What is this song about?', 'What does the chorus mean?'];
+const STARTERS = ['What is this video about?', 'What is the main point?'];
 
 export function AskTab({
   session,
@@ -60,7 +63,9 @@ export function AskTab({
   };
   const suggestions = session.digest?.suggestedQuestions.length
     ? session.digest.suggestedQuestions
-    : STARTERS;
+    : session.context.isMusic
+      ? SONG_STARTERS
+      : STARTERS;
 
   return (
     <section className="ask">
@@ -109,12 +114,15 @@ export function AskTab({
                   <p>
                     {describeError(turn.error).title}. {describeError(turn.error).help}
                   </p>
+                  <ErrorDetail error={turn.error} />
                   <button className="button" type="button" onClick={() => ask(turn.question)}>
                     Ask again
                   </button>
                 </div>
               ) : (
-                <p className="answer thinking">Reading the captions…</p>
+                <p className="answer thinking">
+                  Finding the answer <Elapsed />
+                </p>
               )}
             </li>
           ))}

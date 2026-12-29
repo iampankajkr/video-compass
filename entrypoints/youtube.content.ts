@@ -7,7 +7,8 @@ import { appError } from '../src/domain/errors';
 import { CaptionTrackSourceSchema } from '../src/domain/video';
 import { fetchTranscript } from '../src/youtube/fetchTranscript';
 import { parseWatchVideoId } from '../src/youtube/parseVideoUrl';
-import { readTranscriptPanel } from '../src/youtube/transcriptPanel';
+import { shareReads } from '../src/youtube/shareReads';
+import { readTranscriptPanel, type TranscriptPanelResult } from '../src/youtube/transcriptPanel';
 
 export default defineContentScript({
   // YouTube moves between pages without reloading, so this must already be running on the home
@@ -26,6 +27,7 @@ export default defineContentScript({
       },
     });
 
+    const sharePanelRead = shareReads<TranscriptPanelResult>();
     browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (
         typeof message === 'object' &&
@@ -69,16 +71,19 @@ export default defineContentScript({
             return { ok: response.ok, text: await response.text() };
           },
           readPanel: () =>
-            readTranscriptPanel({
-              document,
-              videoId,
-              isCurrentVideo,
-              durationMs: () =>
-                typeof message.durationMs === 'number' && message.durationMs > 0
-                  ? message.durationMs
-                  : null,
-              sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-            }),
+            sharePanelRead(videoId, () =>
+              readTranscriptPanel({
+                document,
+                videoId,
+                isCurrentVideo,
+                durationMs: () =>
+                  typeof message.durationMs === 'number' && message.durationMs > 0
+                    ? message.durationMs
+                    : null,
+                sleep: (milliseconds) =>
+                  new Promise((resolve) => setTimeout(resolve, milliseconds)),
+              }),
+            ),
         })
           .catch(() => ({
             ok: false,

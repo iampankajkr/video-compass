@@ -21,14 +21,12 @@ describe('domain contracts', () => {
       summary: 'An introduction to language models.',
       keyIdeas: ['Tokens are model inputs.'],
       intendedAudience: 'Beginners',
-      learningOutcomes: ['Explain next-token prediction.'],
       chapters: [
         {
           title: 'Tokens',
           startMs: 0,
           endMs: 60_000,
           summary: 'The speaker introduces tokens.',
-          learningOutcome: 'Define a token.',
         },
       ],
     };

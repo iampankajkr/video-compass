@@ -6,6 +6,7 @@ export const CaptionProbeResultSchema = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
     video: VideoRefSchema,
+    isMusic: z.boolean().default(false),
     tracks: z.array(CaptionTrackSourceSchema).min(1),
     defaultTrackId: z.string().min(1).nullable().default(null),
   }),
@@ -68,7 +69,12 @@ export async function probeYouTubePage(videoId: string): Promise<CaptionProbeRes
       return fail('CAPTION_SCHEMA_CHANGED', 'YouTube video metadata changed unexpectedly.');
     }
 
+    // YouTube keeps this name in English whatever language its pages use.
+    const microformat = asRecord(asRecord(response.microformat)?.playerMicroformatRenderer);
+    const isMusic = asText(microformat?.category) === 'Music';
+
     if (!('captions' in response)) {
+      if (isMusic) return fail('LYRICS_UNAVAILABLE', 'This song does not expose captions.');
       return fail('CAPTIONS_UNAVAILABLE', 'This video does not expose captions.');
     }
     const captions = asRecord(response.captions);
@@ -119,6 +125,7 @@ export async function probeYouTubePage(videoId: string): Promise<CaptionProbeRes
         url: `https://www.youtube.com/watch?v=${videoId}`,
         durationMs: Math.round(durationSeconds * 1_000),
       },
+      isMusic,
       tracks,
       defaultTrackId: tracks.length === 1 ? tracks[0]!.id : defaultTrackId,
     };

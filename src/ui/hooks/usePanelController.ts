@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { z } from 'zod';
 import {
   VideoAnswerSchema,
   VideoDigestSchema,
+  VideoQuizSchema,
   type ProviderId,
   type VideoDigest,
 } from '../../domain/digest';
@@ -13,6 +14,7 @@ import { TranscriptSegmentSchema } from '../../domain/transcript';
 import { VideoContextSchema } from '../../domain/video';
 import { getProviderConfig } from '../../providers/config';
 import { parseWatchVideoId } from '../../youtube/parseVideoUrl';
+import { ActivitySchema, activityKey } from '../state/activity';
 import { initialPanelState, panelReducer, type Settings } from '../state/panelReducer';
 
 type Result = { ok: true; data?: unknown } | { ok: false; error: AppError };
@@ -25,6 +27,13 @@ const TranscriptReplySchema = z.object({
 const PlaybackReplySchema = z.object({ currentMs: z.number().nonnegative() }).nullable();
 const UNREACHABLE = appError('INTERNAL_ERROR', 'Video Compass stopped responding.', true);
 const REFRESH_DELAY_MS = 150;
+const WINDOW_SIZE = { width: 760, height: 900 };
+
+/** Set when the panel was opened as its own window: the browser window whose video it follows. */
+function followedWindow(): number | undefined {
+  const id = Number(new URLSearchParams(window.location.search).get('window'));
+  return Number.isInteger(id) && id > 0 ? id : undefined;
+}
 
 export type ConnectInput = {
   provider: ProviderId;
@@ -35,7 +44,8 @@ export type ConnectInput = {
 
 export function usePanelController() {
   const [state, dispatch] = useReducer(panelReducer, initialPanelState);
-  const windowId = useRef<number | undefined>(undefined);
+  const [detached] = useState(() => followedWindow() !== undefined);
+  const windowId = useRef<number | undefined>(followedWindow());
   const latestRefresh = useRef(0);
 
   const send = useCallback(async (command: Command): Promise<Result> => {
@@ -88,13 +98,19 @@ export function usePanelController() {
       dispatch({ type: 'NO_VIDEO', error: reply.ok ? UNREACHABLE : reply.error });
       return;
     }
-    const saved = await send({ type: 'GET_SAVED_GUIDE', videoId: context.data.video.videoId });
+    const key = activityKey(context.data.video.videoId);
+    const [saved, stored] = await Promise.all([
+      send({ type: 'GET_SAVED_GUIDE', videoId: context.data.video.videoId }),
+      browser.storage.session.get(key).catch(() => ({})),
+    ]);
     if (!isLatest()) return;
+    const activity = ActivitySchema.safeParse((stored as Record<string, unknown>)[key]);
     const digest = VideoDigestSchema.safeParse(saved.ok ? saved.data : null);
     dispatch({
       type: 'CONTEXT',
       context: context.data,
       saved: digest.success ? digest.data : null,
+      activity: activity.success ? activity.data : null,
     });
   }, [send]);
 
@@ -145,6 +161,21 @@ export function usePanelController() {
   const videoId = state.screen.kind === 'video' ? state.screen.videoId : null;
   const session = videoId ? (state.sessions[videoId] ?? null) : null;
 
+  const chat = session?.chat;
+  const quiz = session?.quiz;
+  const asked = session?.asked;
+  useEffect(() => {
+    if (!videoId || !chat || !quiz || !asked) return;
+    // Anything still waiting for a reply belongs to this page and cannot be picked up by another.
+    const activity = {
+      chat: chat.filter((turn) => turn.answer),
+      quiz: quiz.status === 'ready' ? quiz : null,
+      asked,
+    };
+    if (activity.chat.length === 0 && !activity.quiz) return;
+    void browser.storage.session.set({ [activityKey(videoId)]: activity }).catch(() => undefined);
+  }, [asked, chat, quiz, videoId]);
+
   const seek = useCallback(
     (milliseconds: number) => {
       if (videoId) void send({ type: 'SEEK', videoId, seconds: milliseconds / 1_000 });
@@ -190,6 +221,7 @@ export function usePanelController() {
       savePreferences: async (preferences: {
         captionLanguage?: string;
         guideLanguage?: string;
+        model?: string;
       }) => {
         await send({ type: 'SAVE_SETTINGS', ...preferences });
         await loadSettings();
@@ -213,6 +245,18 @@ export function usePanelController() {
     screen: state.screen,
     session,
     library: state.library as VideoDigest[],
+    detached,
+    /** Chrome sets the side panel's width, so a larger view has to be its own window. */
+    openWindow: async () => {
+      const source = windowId.current ?? (await browser.windows.getCurrent()).id;
+      await browser.windows.create({
+        url: `${browser.runtime.getURL('/sidepanel.html')}?window=${source}`,
+        type: 'popup',
+        width: WINDOW_SIZE.width,
+        height: Math.min(WINDOW_SIZE.height, window.screen.availHeight),
+      });
+      window.close();
+    },
     refresh,
     seek,
     readPlayback,
@@ -244,6 +288,30 @@ export function usePanelController() {
     },
     selectTrack: (trackId: string) => {
       if (videoId) dispatch({ type: 'SELECT_TRACK', videoId, trackId });
+    },
+    startQuiz: async () => {
+      if (!videoId || !session) return;
+      dispatch({ type: 'QUIZ_LOADING', videoId });
+      const reply = await send({
+        type: 'MAKE_QUIZ',
+        videoId,
+        trackId: session.context.selectedTrackId,
+        avoid: session.asked,
+      });
+      const made = VideoQuizSchema.safeParse(reply.ok ? reply.data : null);
+      if (made.success) dispatch({ type: 'QUIZ_READY', videoId, quiz: made.data });
+      else {
+        dispatch({ type: 'QUIZ_FAILED', videoId, error: reply.ok ? UNREACHABLE : reply.error });
+      }
+    },
+    answerQuiz: (option: number) => {
+      if (videoId) dispatch({ type: 'QUIZ_ANSWERED', videoId, option });
+    },
+    nextQuestion: () => {
+      if (videoId) dispatch({ type: 'QUIZ_NEXT', videoId });
+    },
+    restartQuiz: () => {
+      if (videoId) dispatch({ type: 'QUIZ_RESTARTED', videoId });
     },
     ask: async (question: string) => {
       if (!videoId || !session) return;

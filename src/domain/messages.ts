@@ -3,6 +3,9 @@ import { VideoDigestSchema } from './digest';
 import { AppErrorSchema } from './errors';
 import { TranscriptSegmentSchema } from './transcript';
 
+/** How many earlier quiz questions are remembered for a video. */
+export const MAX_ASKED_QUESTIONS = 40;
+
 const identity = {
   videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
 };
@@ -34,6 +37,12 @@ export const PanelCommandSchema = z.discriminatedUnion('type', [
       .max(6)
       .default([]),
   }),
+  z.object({
+    type: z.literal('MAKE_QUIZ'),
+    ...identity,
+    trackId: z.string().min(1),
+    avoid: z.array(z.string().max(400)).max(MAX_ASKED_QUESTIONS).default([]),
+  }),
   z.object({ type: z.literal('GET_PLAYBACK'), ...identity }),
   z.object({ type: z.literal('GET_SAVED_GUIDE'), ...identity }),
   z.object({ type: z.literal('LIST_GUIDES') }),
@@ -49,6 +58,7 @@ export const PanelCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('SAVE_SETTINGS'),
     captionLanguage: z.string().trim().min(1).max(35).optional(),
     guideLanguage: z.string().trim().min(1).max(60).optional(),
+    model: z.string().trim().min(1).max(200).optional(),
   }),
   z.object({ type: z.literal('DISCONNECT_PROVIDER') }),
   z.object({ type: z.literal('CLEAR_CACHE'), videoId: z.string().optional() }),

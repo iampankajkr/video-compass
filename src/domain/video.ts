@@ -32,6 +32,8 @@ export type CaptionTrackSource = z.infer<typeof CaptionTrackSourceSchema>;
 
 export const VideoContextSchema = z.object({
   video: VideoRefSchema,
+  /** YouTube files this video under Music. */
+  isMusic: z.boolean().default(false),
   tracks: z.array(CaptionTrackSchema).min(1),
   selectedTrackId: z.string().min(1),
 });

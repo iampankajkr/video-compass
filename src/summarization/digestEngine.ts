@@ -3,8 +3,7 @@ import type { DigestCache, DigestCacheIdentity } from '../cache/digestCache';
 import type { ProviderId, VideoDigest } from '../domain/digest';
 import type { TranscriptSegment } from '../domain/transcript';
 import type { VideoRef } from '../domain/video';
-import type { ProviderAdapter } from '../providers/provider';
-import { invalidModelOutput } from '../providers/providerErrors';
+import type { Generated, ProviderAdapter } from '../providers/provider';
 import { planTranscriptChunks, type ChunkPlanOptions } from '../transcript/chunkTranscript';
 import {
   PROMPT_VERSION,
@@ -13,8 +12,14 @@ import {
   directDigestPrompt,
   reducePrompt,
 } from './prompts';
-import { ChunkOutlineSchema, DigestDraftSchema, type ChunkOutline } from './schemas';
-import { groundDigest } from './timestampGrounding';
+import {
+  ChunkOutlineSchema,
+  DigestDraftSchema,
+  type ChunkOutline,
+  type DigestDraft,
+} from './schemas';
+import { generateWithRepair } from './repair';
+import { groundDigest, isTranscriptLine } from './timestampGrounding';
 
 export type DigestProgress = {
   phase: 'mapping' | 'reducing' | 'complete';
@@ -61,17 +66,15 @@ function assertNotAborted(signal?: AbortSignal) {
   signal?.throwIfAborted();
 }
 
-function hasGroundableChapters(
-  draft: { chapters: Array<{ startSegmentId: string; endSegmentId: string }> },
-  segments: TranscriptSegment[],
-): boolean {
-  const order = new Map(segments.map((segment, index) => [segment.id, index]));
-  return draft.chapters.every((chapter) => {
-    const start = order.get(chapter.startSegmentId);
-    const end = order.get(chapter.endSegmentId);
-    return start !== undefined && end !== undefined && start <= end;
-  });
-}
+/**
+ * Gemini reads about a million tokens at once. One request for a long video is quicker than many, uses
+ * less of a free allowance, and leaves fewer chances to fail.
+ */
+const DIRECT_BUDGETS: Record<ProviderId, number> = { openai: 60_000, gemini: 250_000 };
+
+/** Chapters with bad references are dropped later, so one good chapter is enough to go on. */
+const hasUsableLine = (items: Array<{ startLine: number }>, segments: TranscriptSegment[]) =>
+  items.some(({ startLine }) => isTranscriptLine(startLine, segments));
 
 export function createDigestEngine(options: ChunkPlanOptions = {}) {
   return {
@@ -87,51 +90,38 @@ export function createDigestEngine(options: ChunkPlanOptions = {}) {
         if (cached) return cached;
       }
 
-      const generateWithRepair = async <T>(
-        request: Parameters<ProviderAdapter['generateStructured']>[0],
+      const generate = <T>(
+        request: { prompt: string; schemaName: string },
         schema: z.ZodType<T>,
-        validate?: (value: T) => boolean,
-      ): Promise<T> => {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          try {
-            const value = await input.adapter.generateStructured(
-              {
-                ...request,
-                prompt:
-                  attempt === 0
-                    ? request.prompt
-                    : `${request.prompt}\n<repair>Previous output was invalid. Return a corrected result matching the schema and allowed IDs.</repair>`,
-              },
-              schema,
-              signal,
-            );
-            if (validate && !validate(value)) throw invalidModelOutput(input.provider);
-            return value;
-          } catch (error) {
-            const isInvalid =
-              typeof error === 'object' &&
-              error !== null &&
-              'code' in error &&
-              error.code === 'INVALID_MODEL_OUTPUT';
-            if (!isInvalid || attempt === 1) throw error;
-          }
-        }
-        throw invalidModelOutput(input.provider);
-      };
-
-      const plan = planTranscriptChunks(input.segments, options);
-      let draft;
-      if (plan.mode === 'direct') {
-        draft = await generateWithRepair(
+        isUsable: (value: T) => boolean,
+      ) =>
+        generateWithRepair(
+          input.adapter,
           {
             apiKey: input.apiKey,
             model: input.model,
             instructions: SYSTEM_INSTRUCTION,
-            prompt: directDigestPrompt(input.segments, input.guideLanguage),
+            ...request,
+          },
+          schema,
+          isUsable,
+          signal,
+        );
+
+      const plan = planTranscriptChunks(input.segments, {
+        directBudget: DIRECT_BUDGETS[input.provider],
+        ...options,
+      });
+      const lineOf = new Map(input.segments.map(({ id }, index) => [id, index + 1]));
+      let result: Generated<DigestDraft>;
+      if (plan.mode === 'direct') {
+        result = await generate(
+          {
+            prompt: directDigestPrompt(input.segments, input.video.durationMs, input.guideLanguage),
             schemaName: 'video_digest_draft',
           },
           DigestDraftSchema,
-          (candidate) => hasGroundableChapters(candidate, input.segments),
+          (candidate) => hasUsableLine(candidate.chapters, input.segments),
         );
       } else {
         const outlines: ChunkOutline[] = [];
@@ -140,25 +130,17 @@ export function createDigestEngine(options: ChunkPlanOptions = {}) {
           const batch = plan.chunks.slice(offset, offset + 2);
           const results = await Promise.all(
             batch.map((chunk) =>
-              generateWithRepair(
+              generate(
                 {
-                  apiKey: input.apiKey,
-                  model: input.model,
-                  instructions: SYSTEM_INSTRUCTION,
-                  prompt: chunkOutlinePrompt(chunk.segments),
+                  prompt: chunkOutlinePrompt(chunk.segments, lineOf.get(chunk.segments[0]!.id)!),
                   schemaName: 'transcript_chunk_outline',
                 },
                 ChunkOutlineSchema,
-                (outline) => {
-                  const allowed = new Set(chunk.segments.map(({ id }) => id));
-                  return outline.points.every((point) =>
-                    point.segmentIds.every((id) => allowed.has(id)),
-                  );
-                },
+                (outline) => hasUsableLine(outline.points, input.segments),
               ),
             ),
           );
-          outlines.push(...results);
+          outlines.push(...results.map(({ value }) => value));
           onProgress({ phase: 'mapping', completed: outlines.length, total: plan.chunks.length });
         }
         assertNotAborted(signal);
@@ -166,34 +148,32 @@ export function createDigestEngine(options: ChunkPlanOptions = {}) {
         const seenPoints = new Set<string>();
         const deduplicatedOutlines = outlines.map((outline) => ({
           points: outline.points.filter((point) => {
-            const key = `${point.title}|${point.summary}|${point.segmentIds.join(',')}`;
+            const key = `${point.title}|${point.summary}|${point.startLine}`;
             if (seenPoints.has(key)) return false;
             seenPoints.add(key);
             return true;
           }),
         }));
-        draft = await generateWithRepair(
+        result = await generate(
           {
-            apiKey: input.apiKey,
-            model: input.model,
-            instructions: SYSTEM_INSTRUCTION,
             prompt: reducePrompt(
               deduplicatedOutlines,
-              input.segments.map(({ id }) => id),
+              input.segments.length,
+              input.video.durationMs,
               input.guideLanguage,
             ),
             schemaName: 'video_digest_draft',
           },
           DigestDraftSchema,
-          (candidate) => hasGroundableChapters(candidate, input.segments),
+          (candidate) => hasUsableLine(candidate.chapters, input.segments),
         );
       }
       assertNotAborted(signal);
-      const digest = groundDigest(draft, input.segments, {
+      const digest = groundDigest(result.value, input.segments, {
         video: input.video,
         transcriptLanguage: input.transcriptLanguage,
         provider: input.provider,
-        model: input.model,
+        model: result.model,
         generatedAt: input.generatedAt ?? new Date().toISOString(),
       });
       if (identity && input.cache) await input.cache.put(identity, digest);

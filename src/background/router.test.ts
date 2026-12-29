@@ -15,7 +15,14 @@ const track = {
   isTranslatable: true,
   baseUrl: 'https://www.youtube.com/api/timedtext?signed=private',
 };
-const segments = [{ id: 's1', startMs: 0, durationMs: 10_000, text: 'Tokens.' }];
+const segments = [
+  {
+    id: 's1',
+    startMs: 0,
+    durationMs: 10_000,
+    text: 'Language models split text into tokens and learn to predict which one comes next in a sentence.',
+  },
+];
 const digest = {
   video,
   transcriptLanguage: 'en',
@@ -25,18 +32,17 @@ const digest = {
   summary: 'Summary',
   keyIdeas: ['Tokens'],
   intendedAudience: 'Beginners',
-  learningOutcomes: ['Explain tokens'],
   chapters: [
     {
       title: 'Tokens',
       startMs: 0,
       endMs: 10_000,
       summary: 'Tokens.',
-      learningOutcome: 'Explain tokens.',
       sourceSegmentIds: ['s1'],
       essential: true,
     },
   ],
+  kind: 'lesson' as const,
   suggestedQuestions: [],
 };
 
@@ -50,6 +56,7 @@ function dependencies(overrides: Partial<RouterDependencies> = {}): RouterDepend
     emit: vi.fn(),
     openVideo: vi.fn(),
     wait: vi.fn().mockResolvedValue(undefined),
+    createQuiz: vi.fn().mockResolvedValue({ questions: [] }),
     answerQuestion: vi.fn().mockResolvedValue({ answer: 'Tokens.', citations: [] }),
     settings: {
       getPublicSettings: vi.fn().mockResolvedValue({
@@ -143,6 +150,24 @@ describe('background router', () => {
     expect(deps.emit).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'DIGEST_READY', tabId: 7 }),
     );
+  });
+
+  it('believes that a video has no captions only when the answer does not change', async () => {
+    const none = {
+      ok: false,
+      error: { code: 'CAPTIONS_UNAVAILABLE', message: 'No captions.', retryable: false },
+    };
+    const ready = { ok: true, video, tracks: [track], defaultTrackId: track.id };
+    const late = vi.fn().mockResolvedValueOnce(none).mockResolvedValue(ready);
+    await expect(
+      createBackgroundRouter(dependencies({ probe: late })).handle({ type: 'GET_VIDEO_CONTEXT' }),
+    ).resolves.toMatchObject({ ok: true });
+
+    const never = vi.fn().mockResolvedValue(none);
+    await expect(
+      createBackgroundRouter(dependencies({ probe: never })).handle({ type: 'GET_VIDEO_CONTEXT' }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'CAPTIONS_UNAVAILABLE' } });
+    expect(never.mock.calls.length).toBeLessThan(10);
   });
 
   it('selects the preferred caption language instead of the first track', async () => {
@@ -287,5 +312,40 @@ describe('background router', () => {
     expect(deps.generateDigest).not.toHaveBeenCalled();
     await router.handle({ ...command, force: true });
     expect(deps.generateDigest).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes a quiz in the guide language without repeating earlier questions', async () => {
+    const deps = dependencies();
+    const router = createBackgroundRouter(deps);
+    const command = {
+      type: 'MAKE_QUIZ',
+      videoId: video.videoId,
+      trackId: track.id,
+      avoid: ['What is a token?'],
+    };
+    await expect(router.handle(command)).resolves.toMatchObject({ ok: true });
+    expect(deps.createQuiz).toHaveBeenCalledWith(
+      expect.objectContaining({ language: 'English', avoid: ['What is a token?'], segments }),
+    );
+  });
+
+  it('never sends a video without words to the AI', async () => {
+    const music = [{ id: 's1', startMs: 0, durationMs: 10_000, text: '[Music]' }];
+    const deps = dependencies({
+      sendToTab: vi.fn().mockResolvedValue({ ok: true, segments: music }),
+    });
+    const router = createBackgroundRouter(deps);
+    const identity = { videoId: video.videoId, trackId: track.id };
+    for (const command of [
+      { type: 'MAKE_QUIZ', ...identity },
+      { type: 'ASK_VIDEO', question: 'What is said?', history: [], ...identity },
+    ]) {
+      await expect(router.handle(command)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'NO_SPEECH' },
+      });
+    }
+    expect(deps.createQuiz).not.toHaveBeenCalled();
+    expect(deps.answerQuestion).not.toHaveBeenCalled();
   });
 });

@@ -29,8 +29,23 @@ const ADVICE: Partial<Record<AppErrorCode, ErrorAdvice>> = {
     action: 'retry',
   },
   PROVIDER_UNAVAILABLE: {
-    title: 'The AI provider could not do this',
-    help: 'This is usually temporary. Try again in a moment.',
+    title: 'The AI provider is having trouble',
+    help: 'It kept failing on its side. Try again in a few minutes, or use another model.',
+    action: 'retry',
+  },
+  PROVIDER_BAD_REQUEST: {
+    title: 'The AI provider rejected this request',
+    help: 'The reason is below. Another model may work.',
+    action: 'retry',
+  },
+  PROVIDER_DECLINED: {
+    title: 'The AI declined to answer about this video',
+    help: 'Its safety or copyright rules stopped the reply. The transcript still works.',
+    action: null,
+  },
+  PROVIDER_TIMEOUT: {
+    title: 'The AI took too long to reply',
+    help: 'It may be busy. Try again in a moment.',
     action: 'retry',
   },
   INVALID_MODEL_OUTPUT: {
@@ -45,8 +60,23 @@ const ADVICE: Partial<Record<AppErrorCode, ErrorAdvice>> = {
   },
   CAPTIONS_UNAVAILABLE: {
     title: 'This video has no captions',
-    help: 'Guides, answers and transcripts all come from captions, so there is nothing to read here.',
+    help: 'Guides, answers and quizzes all come from captions, so there is nothing to read here.',
     action: 'retry',
+  },
+  LYRICS_UNAVAILABLE: {
+    title: 'No lyrics for this song',
+    help: 'Lyrics come from YouTube’s captions, and this video has none.',
+    action: 'retry',
+  },
+  NO_NEW_QUESTIONS: {
+    title: 'No new questions for this video',
+    help: 'The quiz has covered what it says. Try again to start over.',
+    action: 'retry',
+  },
+  NO_SPEECH: {
+    title: 'There are no words in this video',
+    help: 'Its captions only mark music or sounds, so there is nothing to summarize.',
+    action: null,
   },
   CAPTION_REQUEST_REJECTED: {
     title: 'YouTube did not load the transcript',

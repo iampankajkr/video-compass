@@ -26,18 +26,17 @@ const digest = {
   summary: 'Summary',
   keyIdeas: ['Idea'],
   intendedAudience: 'Beginners',
-  learningOutcomes: ['Learn'],
   chapters: [
     {
       title: 'Start',
       startMs: 0,
       endMs: 9_000,
       summary: 'Chapter',
-      learningOutcome: 'Learn',
       sourceSegmentIds: ['s1'],
       essential: false,
     },
   ],
+  kind: 'lesson' as const,
   suggestedQuestions: [],
 };
 

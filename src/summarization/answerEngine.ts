@@ -2,6 +2,7 @@ import type { VideoAnswer } from '../domain/digest';
 import type { TranscriptSegment } from '../domain/transcript';
 import type { ProviderAdapter } from '../providers/provider';
 import { SYSTEM_INSTRUCTION, answerPrompt, type AnsweredQuestion } from './prompts';
+import { generateWithRepair } from './repair';
 import { AnswerDraftSchema } from './schemas';
 
 export type AnswerInput = {
@@ -13,9 +14,10 @@ export type AnswerInput = {
   adapter: ProviderAdapter;
 };
 
-/** Citations are looked up locally, so a segment the model invents is dropped, never shown. */
+/** Citations are looked up locally, so a line the model invents is dropped, never shown. */
 export async function answerQuestion(input: AnswerInput): Promise<VideoAnswer> {
-  const draft = await input.adapter.generateStructured(
+  const { value: draft } = await generateWithRepair(
+    input.adapter,
     {
       apiKey: input.apiKey,
       model: input.model,
@@ -25,9 +27,8 @@ export async function answerQuestion(input: AnswerInput): Promise<VideoAnswer> {
     },
     AnswerDraftSchema,
   );
-  const byId = new Map(input.segments.map((segment) => [segment.id, segment]));
-  const citations = [...new Set(draft.segmentIds)].flatMap((id) => {
-    const segment = byId.get(id);
+  const citations = [...new Set(draft.lines)].flatMap((line) => {
+    const segment = input.segments[line - 1];
     return segment ? [{ startMs: segment.startMs, text: segment.text }] : [];
   });
   return { answer: draft.answer, citations };

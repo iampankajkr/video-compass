@@ -1,7 +1,9 @@
 import type { AppError } from '../../domain/errors';
-import type { ProviderId, VideoAnswer, VideoDigest } from '../../domain/digest';
+import type { ProviderId, VideoAnswer, VideoDigest, VideoQuiz } from '../../domain/digest';
+import { MAX_ASKED_QUESTIONS } from '../../domain/messages';
 import type { TranscriptSegment } from '../../domain/transcript';
 import type { VideoContext } from '../../domain/video';
+import type { Activity } from './activity';
 
 export type Connection = { provider: ProviderId; model: string; remember: boolean };
 
@@ -28,6 +30,13 @@ export type ChatTurn = {
   error?: AppError;
 };
 
+export type QuizState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'failed'; error: AppError }
+  /** `answers` holds the chosen option for each question so far. */
+  | { status: 'ready'; quiz: VideoQuiz; answers: number[]; position: number };
+
 /** Everything known about one video. Kept while the panel is open, so switching tabs loses nothing. */
 export type VideoSession = {
   context: VideoContext;
@@ -36,6 +45,9 @@ export type VideoSession = {
   guideError: AppError | null;
   transcript: TranscriptState;
   chat: ChatTurn[];
+  quiz: QuizState;
+  /** Every quiz question asked so far, so a new quiz does not repeat them. */
+  asked: string[];
   replacedTrackId: string | null;
 };
 
@@ -54,7 +66,7 @@ export type PanelAction =
   | { type: 'LIBRARY'; guides: VideoDigest[] }
   | { type: 'OPENING'; videoId: string | null }
   | { type: 'NO_VIDEO'; error: AppError }
-  | { type: 'CONTEXT'; context: VideoContext; saved: VideoDigest | null }
+  | { type: 'CONTEXT'; context: VideoContext; saved: VideoDigest | null; activity: Activity | null }
   | { type: 'SELECT_TRACK'; videoId: string; trackId: string }
   | { type: 'GUIDE_START'; videoId: string; operationId: string }
   | ({ type: 'GUIDE_PROGRESS'; videoId: string } & GuideWork)
@@ -66,7 +78,13 @@ export type PanelAction =
   | { type: 'TRANSCRIPT_FAILED'; videoId: string; error: AppError }
   | { type: 'ASKED'; videoId: string; id: string; question: string }
   | { type: 'ANSWERED'; videoId: string; id: string; answer: VideoAnswer }
-  | { type: 'ASK_FAILED'; videoId: string; id: string; error: AppError };
+  | { type: 'ASK_FAILED'; videoId: string; id: string; error: AppError }
+  | { type: 'QUIZ_LOADING'; videoId: string }
+  | { type: 'QUIZ_READY'; videoId: string; quiz: VideoQuiz }
+  | { type: 'QUIZ_FAILED'; videoId: string; error: AppError }
+  | { type: 'QUIZ_ANSWERED'; videoId: string; option: number }
+  | { type: 'QUIZ_NEXT'; videoId: string }
+  | { type: 'QUIZ_RESTARTED'; videoId: string };
 
 export const initialPanelState: PanelState = {
   settings: null,
@@ -86,6 +104,18 @@ function updateSession(
     ...state,
     sessions: { ...state.sessions, [videoId]: { ...session, ...change(session) } },
   };
+}
+
+type ReadyQuiz = Extract<QuizState, { status: 'ready' }>;
+
+function updateQuiz(
+  state: PanelState,
+  videoId: string,
+  change: (quiz: ReadyQuiz) => ReadyQuiz,
+): PanelState {
+  return updateSession(state, videoId, ({ quiz }) =>
+    quiz.status === 'ready' ? { quiz: change(quiz) } : {},
+  );
 }
 
 export function panelReducer(state: PanelState, action: PanelAction): PanelState {
@@ -117,7 +147,9 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelState
             work: null,
             guideError: null,
             transcript: { status: 'idle' },
-            chat: [],
+            chat: action.activity?.chat ?? [],
+            quiz: action.activity?.quiz ?? { status: 'idle' },
+            asked: action.activity?.asked ?? [],
             replacedTrackId: null,
           };
       return {
@@ -208,5 +240,33 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelState
           turn.id === action.id ? { ...turn, error: action.error } : turn,
         ),
       }));
+    case 'QUIZ_LOADING':
+      return updateSession(state, action.videoId, () => ({ quiz: { status: 'loading' } }));
+    case 'QUIZ_READY':
+      return updateSession(state, action.videoId, ({ asked }) => ({
+        quiz: { status: 'ready', quiz: action.quiz, answers: [], position: 0 },
+        asked: [...asked, ...action.quiz.questions.map(({ question }) => question)].slice(
+          -MAX_ASKED_QUESTIONS,
+        ),
+      }));
+    case 'QUIZ_FAILED':
+      return updateSession(state, action.videoId, ({ asked }) => ({
+        quiz: { status: 'failed', error: action.error },
+        // Nothing new is left to ask, so the next quiz may start over.
+        asked: action.error.code === 'NO_NEW_QUESTIONS' ? [] : asked,
+      }));
+    case 'QUIZ_ANSWERED':
+      return updateQuiz(state, action.videoId, (quiz) =>
+        // Only the first choice counts.
+        quiz.answers.length > quiz.position
+          ? quiz
+          : { ...quiz, answers: [...quiz.answers, action.option] },
+      );
+    case 'QUIZ_NEXT':
+      return updateQuiz(state, action.videoId, (quiz) =>
+        quiz.answers.length > quiz.position ? { ...quiz, position: quiz.position + 1 } : quiz,
+      );
+    case 'QUIZ_RESTARTED':
+      return updateQuiz(state, action.videoId, (quiz) => ({ ...quiz, answers: [], position: 0 }));
   }
 }

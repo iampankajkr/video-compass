@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { keepAlive } from '../src/background/keepAlive';
 import { createBackgroundRouter } from '../src/background/router';
 import { createDigestCache } from '../src/cache/digestCache';
 import { createGeminiAdapter } from '../src/providers/gemini';
@@ -8,6 +9,7 @@ import { createTestingAdapter } from '../src/providers/testing';
 import { createSettingsStore } from '../src/settings/settingsStore';
 import { answerQuestion } from '../src/summarization/answerEngine';
 import { createDigestEngine } from '../src/summarization/digestEngine';
+import { createQuiz } from '../src/summarization/quizEngine';
 import { hashTranscript } from '../src/transcript/hashTranscript';
 import { executeCaptionProbe } from '../src/youtube/executeProbe';
 
@@ -73,6 +75,11 @@ export default defineBackground(() => {
         ...input,
         adapter: input.adapter as (typeof adapters)[keyof typeof adapters],
       }),
+    createQuiz: (input) =>
+      createQuiz({
+        ...input,
+        adapter: input.adapter as (typeof adapters)[keyof typeof adapters],
+      }),
     cache,
     hash: hashTranscript,
   });
@@ -89,7 +96,10 @@ export default defineBackground(() => {
       message.type === 'VIDEO_CHANGED' &&
       sender.tab?.id !== undefined
         ? router.handleContentMessage(message, sender.tab.id)
-        : router.handle(message),
+        : keepAlive(
+            () => router.handle(message),
+            () => browser.runtime.getPlatformInfo(),
+          ),
     );
     response.then(sendResponse).catch(() => sendResponse(undefined));
     return true;

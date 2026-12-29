@@ -276,7 +276,12 @@ p {
   background: transparent;
 }
 
-.icon-button:hover {
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.icon-button:hover:not(:disabled) {
   color: var(--text);
   background: var(--surface);
 }
@@ -534,6 +539,29 @@ input[type='radio'] {
   }
 }
 
+.elapsed {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notice-actions:empty {
+  display: none;
+}
+
+.error-detail {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 13px;
+  user-select: text;
+}
+
 /* Guide */
 
 .guide > section {
@@ -688,6 +716,7 @@ input[type='radio'] {
 .ask {
   display: flex;
   flex: 1;
+  min-width: 0;
   flex-direction: column;
 }
 
@@ -707,6 +736,8 @@ input[type='radio'] {
 
 .chat {
   display: grid;
+  /* Lets long words and quotes wrap instead of widening the chat past the panel. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
 
@@ -738,6 +769,7 @@ input[type='radio'] {
 
 .citations {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 8px -8px 0;
 }
@@ -753,17 +785,25 @@ input[type='radio'] {
   text-align: left;
 }
 
+.citations .time {
+  flex: none;
+  min-width: 4.1em;
+}
+
 .citations button:hover {
   background: var(--surface);
 }
 
 .quote {
+  display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 .ask-form {
@@ -789,6 +829,138 @@ input[type='radio'] {
   width: 40px;
   height: 40px;
   padding: 0;
+}
+
+/* Quiz */
+
+.quiz {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.quiz h2 {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.quiz h2:focus {
+  outline: none;
+}
+
+.quiz-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.quiz-progress span {
+  flex: none;
+}
+
+.quiz-progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: var(--surface-strong);
+  appearance: none;
+}
+
+.quiz-progress progress::-webkit-progress-bar {
+  background: var(--surface-strong);
+}
+
+.quiz-progress progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.option:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.option:disabled {
+  cursor: default;
+}
+
+.option.right {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.option.right .icon {
+  color: var(--accent-ink);
+}
+
+.option.wrong {
+  border-color: var(--danger);
+}
+
+.option.wrong .icon {
+  color: var(--danger);
+}
+
+.option.other {
+  color: var(--muted);
+}
+
+.quiz-feedback {
+  display: grid;
+  gap: 6px;
+}
+
+.quiz-feedback .notice-actions {
+  margin-top: 8px;
+}
+
+.quiz .score {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+
+.missed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.missed-question {
+  font-weight: 600;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Transcript */
@@ -848,6 +1020,44 @@ mark {
   bottom: 0;
   display: flex;
   margin: 12px auto 0;
+}
+
+/* Lyrics */
+
+.tab-panel:has(.lyrics) {
+  scroll-behavior: smooth;
+}
+
+.lyrics ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  /* Lets the first and last lines reach the middle too. */
+  padding: 8px 0 30vh;
+}
+
+.lyrics li button {
+  display: block;
+  width: 100%;
+  padding: 3px 0;
+  border: 0;
+  color: var(--muted);
+  background: none;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-align: left;
+  transition: color 160ms ease-out;
+}
+
+.lyrics li button:hover,
+.lyrics li.current button {
+  color: var(--text);
+}
+
+.lyrics li.current button[aria-current] {
+  color: var(--accent-ink);
 }
 
 /* Saved guides and settings */
@@ -979,7 +1189,48 @@ summary {
   font-size: 13px;
 }
 
+/* A widened panel or its own window: larger text in a comfortable column. */
+@media (min-width: 600px) {
+  :root {
+    --gutter: max(24px, calc(50% - 340px));
+  }
+
+  body {
+    font-size: 16px;
+  }
+
+  .summary {
+    font-size: 17px;
+  }
+
+  .lyrics li button {
+    font-size: 26px;
+  }
+
+  .button.round {
+    width: 44px;
+    height: 44px;
+  }
+
+  .hint,
+  .rail-now,
+  .video-meta {
+    font-size: 14px;
+  }
+
+  .video-head,
+  .page-body,
+  .tab-panel {
+    padding-right: var(--gutter);
+    padding-left: var(--gutter);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .tab-panel:has(.lyrics) {
+    scroll-behavior: auto;
+  }
+
   *,
   *::before,
   *::after {

@@ -114,6 +114,19 @@ describe('transcript normalization', () => {
       { startMs: 2_000, text: 'Separate.' },
     ]);
   });
+
+  it('keeps music marks apart from the words that follow, and lines that are sung twice', () => {
+    const rows = [
+      { id: 'a', startMs: 0, durationMs: 20_000, text: '[Music]' },
+      { id: 'b', startMs: 20_000, durationMs: 4_000, text: 'Oh yeah, we are home' },
+      { id: 'c', startMs: 24_000, durationMs: 4_000, text: 'Oh yeah, we are home' },
+      { id: 'd', startMs: 28_000, durationMs: 9_000, text: '♪' },
+      { id: 'e', startMs: 37_000, durationMs: 4_000, text: 'Until the morning' },
+    ];
+    expect(normalizeTranscript(rows).map(({ startMs, text }) => [startMs, text])).toEqual(
+      rows.map(({ startMs, text }) => [startMs, text]),
+    );
+  });
 });
 
 describe('transcript hashing', () => {

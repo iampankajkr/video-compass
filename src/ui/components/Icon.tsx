@@ -8,6 +8,8 @@ const PATHS = {
   send: 'M12 19V5M6 11l6-6 6 6',
   trash: 'M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13',
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',
+  close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
+  expand: 'M13 4h7v7M20 4l-8 8M10 5H4v15h15v-6',
   check: 'M5 12.5 10 17.5 19 7',
 } as const;
 

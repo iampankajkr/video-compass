@@ -111,10 +111,18 @@ export function ProviderSetup({ requestPermission, connect, onConnected }: Provi
           <label htmlFor="model">Model</label>
           <input
             id="model"
+            list="known-models"
             value={model}
             onChange={(event) => setModel(event.target.value)}
             required
           />
+          <datalist id="known-models">
+            {PROVIDER_CONFIGS[provider].models.map(({ id, note }) => (
+              <option key={id} value={id}>
+                {note}
+              </option>
+            ))}
+          </datalist>
         </div>
       </details>
       {error ? (

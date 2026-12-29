@@ -23,7 +23,6 @@ const chapter = (title: string, startMs: number, essential: boolean) => ({
   startMs,
   endMs: startMs + 60_000,
   summary: `${title} explained.`,
-  learningOutcome: `Define ${title}.`,
   sourceSegmentIds: ['s1'],
   essential,
 });
@@ -36,14 +35,33 @@ const digest = {
   summary: 'A clear introduction to language models.',
   keyIdeas: ['Models predict tokens'],
   intendedAudience: 'Beginners',
-  learningOutcomes: ['Explain token prediction'],
   chapters: [chapter('Tokens', 0, true), chapter('History', 180_000, false)],
+  kind: 'lesson' as const,
   suggestedQuestions: ['What is a token?'],
 };
 const segments = [
   { id: 's1', startMs: 0, durationMs: 5_000, text: 'Tokens are model inputs.' },
   { id: 's2', startMs: 200_000, durationMs: 5_000, text: 'Attention connects context.' },
 ];
+
+const quiz = {
+  questions: [
+    {
+      question: 'What does a model predict?',
+      options: ['A video', 'A token', 'A person'],
+      correct: 1,
+      explanation: 'It predicts tokens.',
+      startMs: 200_000,
+    },
+    {
+      question: 'What does attention do?',
+      options: ['Plays music', 'Connects context', 'Removes text'],
+      correct: 1,
+      explanation: 'It connects context.',
+      startMs: null,
+    },
+  ],
+};
 
 function setup(
   session: Partial<VideoSession> | null = {},
@@ -60,6 +78,7 @@ function setup(
     session: session && {
       context: {
         video,
+        isMusic: false,
         tracks: [track('en', 'English', 'automatic'), track('es', 'Spanish', 'manual')],
         selectedTrackId: 'en',
       },
@@ -68,6 +87,8 @@ function setup(
       guideError: null,
       transcript: { status: 'idle' },
       chat: [],
+      quiz: { status: 'idle' },
+      asked: [],
       replacedTrackId: null,
       ...session,
     },
@@ -80,6 +101,12 @@ function setup(
     cancel: vi.fn(),
     selectTrack: vi.fn(),
     ask: vi.fn(),
+    startQuiz: vi.fn(),
+    answerQuiz: vi.fn(),
+    nextQuestion: vi.fn(),
+    restartQuiz: vi.fn(),
+    openWindow: vi.fn(),
+    detached: false,
     openVideo: vi.fn(),
     removeGuide: vi.fn(),
     savePreferences: vi.fn(),
@@ -169,6 +196,122 @@ describe('panel', () => {
     expect(screen.queryByText('Tokens are model inputs.')).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Search transcript'), 'xyz');
     expect(screen.getByRole('status')).toHaveTextContent('Nobody says');
+  });
+
+  it('starts a quiz', async () => {
+    const user = userEvent.setup();
+    const controller = setup({ digest });
+    await user.click(tab('Quiz'));
+    await user.click(screen.getByRole('button', { name: 'Start quiz' }));
+    expect(controller.startQuiz).toHaveBeenCalled();
+  });
+
+  it('shows what was right and wrong after an answer', async () => {
+    const user = userEvent.setup();
+    const controller = setup({ quiz: { status: 'ready', quiz, answers: [0], position: 0 } });
+    await user.click(tab('Quiz'));
+    expect(screen.getByText('Question 1 of 2')).toBeVisible();
+    expect(screen.getByText('Not quite')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'A token, correct answer' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'A video, your answer, not correct' }),
+    ).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /Watch this part 3:20/ }));
+    expect(controller.seek).toHaveBeenCalledWith(200_000);
+    await user.click(screen.getByRole('button', { name: 'Next question' }));
+    expect(controller.nextQuestion).toHaveBeenCalled();
+  });
+
+  it('gives a score and points back to what was missed', async () => {
+    const user = userEvent.setup();
+    setup({ quiz: { status: 'ready', quiz, answers: [1, 0], position: 2 } });
+    await user.click(tab('Quiz'));
+    expect(screen.getByRole('heading', { name: '1 of 2 correct' })).toBeVisible();
+    expect(screen.getByText('What does attention do?')).toBeVisible();
+    expect(screen.queryByText('What does a model predict?')).not.toBeInTheDocument();
+  });
+
+  it('does not present a song as a lesson', async () => {
+    const user = userEvent.setup();
+    setup({ digest: { ...digest, kind: 'song' } });
+    expect(screen.getByRole('heading', { name: 'Themes' })).toBeVisible();
+    expect(screen.queryByText('Who it is for')).not.toBeInTheDocument();
+    await user.click(tab('Quiz'));
+    expect(screen.getByText(/looks like a song/)).toBeVisible();
+  });
+
+  const song = {
+    context: {
+      video,
+      isMusic: true,
+      tracks: [track('en', 'English', 'automatic')],
+      selectedTrackId: 'en',
+    },
+    transcript: {
+      status: 'ready' as const,
+      segments: [
+        {
+          id: 's1',
+          startMs: 180_000,
+          durationMs: 8_000,
+          text: '♪ We walked home along the river ♪ ♪ And counted every single light ♪',
+        },
+        { id: 's2', startMs: 188_000, durationMs: 8_000, text: '♪ Until the morning came again ♪' },
+      ],
+    },
+  };
+
+  it('opens a song as lyrics that follow the video, without a guide or a quiz', async () => {
+    const user = userEvent.setup();
+    // The video is at 3:10.
+    const controller = setup({ ...song, digest });
+    expect(screen.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Lyrics', 'Ask']);
+    expect(screen.queryByText(digest.summary)).not.toBeInTheDocument();
+    const current = await screen.findByRole('button', { current: true });
+    expect(current).toHaveTextContent('Until the morning came again');
+    await user.click(screen.getByRole('button', { name: 'And counted every single light' }));
+    expect(controller.seek).toHaveBeenCalledWith(expect.closeTo(184_000, -3));
+    expect(screen.getByText(/some words may be wrong/)).toBeVisible();
+  });
+
+  it('switches a music video between lyrics and a guide', async () => {
+    const user = userEvent.setup();
+    setup(song);
+    await user.click(screen.getByRole('button', { name: 'Show the guide instead' }));
+    expect(tab('Guide')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Quiz')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Show lyrics' }));
+    expect(tab('Lyrics')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('offers lyrics when only the guide recognises a song', async () => {
+    const user = userEvent.setup();
+    setup({
+      context: { ...song.context, isMusic: false },
+      transcript: song.transcript,
+      digest: { ...digest, kind: 'song' },
+    });
+    expect(tab('Guide')).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('button', { name: 'Show lyrics' }));
+    expect(tab('Lyrics')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('says so when the captions of a song hold no words', () => {
+    const segments = [{ id: 's1', startMs: 0, durationMs: 9_000, text: '[Music]' }];
+    setup({ ...song, transcript: { status: 'ready', segments } });
+    expect(screen.getByRole('heading', { name: 'No lyrics for this song' })).toBeVisible();
+  });
+
+  it('opens in a larger window', async () => {
+    const user = userEvent.setup();
+    const controller = setup();
+    await user.click(screen.getByRole('button', { name: 'Open in a larger window' }));
+    expect(controller.openWindow).toHaveBeenCalled();
+  });
+
+  it('stays in place while a quiz is being written', () => {
+    setup({ quiz: { status: 'loading' } });
+    expect(screen.getByRole('button', { name: 'Open in a larger window' })).toBeDisabled();
   });
 
   it('moves between tabs with the arrow keys', async () => {

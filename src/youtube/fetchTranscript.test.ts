@@ -43,6 +43,23 @@ describe('fetchTranscript', () => {
     });
   });
 
+  it('keeps the time of every row in the transcript panel, however short', async () => {
+    const segments = [
+      { id: '0-0', startMs: 0, durationMs: 21_000, text: '[Music]' },
+      { id: '21000-1', startMs: 21_000, durationMs: 2_000, text: 'Oh yeah' },
+      { id: '23000-2', startMs: 23_000, durationMs: 5_000, text: 'Oh yeah' },
+    ];
+    const dependencies = {
+      ...deps(''),
+      readPanel: vi.fn().mockResolvedValue({ ok: true, segments }),
+    };
+    await expect(fetchTranscript(track, dependencies)).resolves.toEqual({
+      ok: true,
+      source: 'panel',
+      segments,
+    });
+  });
+
   it.each([
     ['VIDEO_CHANGED', 'VIDEO_CHANGED'],
     ['NOT_OFFERED', 'CAPTIONS_UNAVAILABLE'],

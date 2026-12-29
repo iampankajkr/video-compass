@@ -7,12 +7,14 @@ import {
 } from '../domain/video';
 import { AppErrorSchema, appError, type AppError } from '../domain/errors';
 import { PanelCommandSchema, type PanelEvent, type PanelResponse } from '../domain/messages';
+import { hasSpeech } from '../transcript/hasSpeech';
 import { selectCaptionTrack } from '../transcript/selectTrack';
 import { TranscriptSegmentSchema, type TranscriptSegment } from '../domain/transcript';
 import {
   VideoDigestSchema,
   type ProviderId,
   type VideoAnswer,
+  type VideoQuiz,
   type VideoDigest,
 } from '../domain/digest';
 import type { DigestCache, DigestCacheIdentity } from '../cache/digestCache';
@@ -39,6 +41,7 @@ type SettingsPort = {
   savePreferences(preferences: {
     captionLanguage?: string | undefined;
     guideLanguage?: string | undefined;
+    model?: string | undefined;
   }): Promise<void>;
   forgetConnection(): Promise<void>;
 };
@@ -74,6 +77,15 @@ export type AnswerRequest = {
   adapter: unknown;
 };
 
+export type QuizRequest = {
+  segments: TranscriptSegment[];
+  language: string;
+  avoid: string[];
+  model: string;
+  apiKey: string;
+  adapter: unknown;
+};
+
 export type RouterDependencies = {
   getActiveTab(windowId?: number): Promise<{ id: number; url?: string }>;
   openVideo(url: string, windowId?: number): Promise<void>;
@@ -86,6 +98,7 @@ export type RouterDependencies = {
   adapterFor(provider: ProviderId): AdapterPort;
   generateDigest(input: GenerateDigestRequest): Promise<VideoDigest>;
   answerQuestion(input: AnswerRequest): Promise<VideoAnswer>;
+  createQuiz(input: QuizRequest): Promise<VideoQuiz>;
   cache: Pick<DigestCache, 'get' | 'put' | 'list' | 'clearVideo' | 'clearAll'>;
   hash(input: {
     video: VideoRef;
@@ -108,13 +121,19 @@ function safeError(error: unknown): AppError {
     : appError('INTERNAL_ERROR', 'Video Compass could not complete the operation.', true);
 }
 
+function requireSpeech(segments: TranscriptSegment[]) {
+  if (!hasSpeech(segments)) throw appError('NO_SPEECH', 'The captions contain no words.');
+}
+
 type LoadedTranscript = {
   video: VideoRef;
   track: CaptionTrack;
   segments: TranscriptSegment[];
 };
 
-const PROBE_ATTEMPTS = 5;
+const PROBE_ATTEMPTS = 20;
+/** YouTube shares a new video's title before its captions, so "no captions" needs confirming. */
+const CAPTION_CONFIRM_ATTEMPTS = 8;
 const PROBE_RETRY_MS = 600;
 const MAX_TRANSCRIPTS = 8;
 
@@ -154,7 +173,8 @@ export function createBackgroundRouter(deps: RouterDependencies) {
     for (let attempt = 1; ; attempt += 1) {
       const probe = await deps.probe(tabId, videoId);
       if (probe.ok) return probe;
-      if (!probe.error.retryable || attempt === PROBE_ATTEMPTS) throw probe.error;
+      const limit = probe.error.retryable ? PROBE_ATTEMPTS : CAPTION_CONFIRM_ATTEMPTS;
+      if (attempt >= limit) throw probe.error;
       await deps.wait(PROBE_RETRY_MS);
     }
   };
@@ -165,6 +185,7 @@ export function createBackgroundRouter(deps: RouterDependencies) {
     const { captionLanguage } = await deps.settings.getPublicSettings();
     return {
       video: probe.video,
+      isMusic: probe.isMusic,
       tracks,
       selectedTrackId: selectCaptionTrack(tracks, captionLanguage).id,
     };
@@ -317,6 +338,7 @@ export function createBackgroundRouter(deps: RouterDependencies) {
           const { tabId, videoId } = await requireVideo(command.videoId, windowId);
           const connection = await requireConnection();
           const { track, segments } = await loadTranscript(tabId, videoId, command.trackId);
+          requireSpeech(segments);
           const answer = await deps.answerQuestion({
             segments,
             question: command.question,
@@ -326,6 +348,21 @@ export function createBackgroundRouter(deps: RouterDependencies) {
             adapter: deps.adapterFor(connection.provider),
           });
           return { ok: true, data: { ...answer, trackId: track.id } };
+        }
+        if (command.type === 'MAKE_QUIZ') {
+          const { tabId, videoId } = await requireVideo(command.videoId, windowId);
+          const connection = await requireConnection();
+          const { segments } = await loadTranscript(tabId, videoId, command.trackId);
+          requireSpeech(segments);
+          const quiz = await deps.createQuiz({
+            segments,
+            language: connection.guideLanguage,
+            avoid: command.avoid,
+            model: connection.model,
+            apiKey: connection.apiKey,
+            adapter: deps.adapterFor(connection.provider),
+          });
+          return { ok: true, data: quiz };
         }
 
         const { tabId, videoId } = await requireVideo(command.videoId, windowId);
@@ -356,6 +393,7 @@ export function createBackgroundRouter(deps: RouterDependencies) {
             trackId: track.id,
             segments,
           });
+          requireSpeech(segments);
           const transcriptHash = await deps.hash({ video, track, segments });
           ensureCurrent();
           const identity: DigestCacheIdentity = {

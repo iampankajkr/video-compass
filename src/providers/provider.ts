@@ -16,6 +16,9 @@ export type ValidatedConnection = {
   model: string;
 };
 
+/** The model is reported back because a busy one can be replaced by another. */
+export type Generated<T> = { value: T; model: string };
+
 export interface ProviderAdapter {
   readonly id: ProviderId;
   validateConnection(
@@ -26,5 +29,5 @@ export interface ProviderAdapter {
     input: StructuredGenerationInput,
     schema: z.ZodType<T>,
     signal?: AbortSignal,
-  ): Promise<T>;
+  ): Promise<Generated<T>>;
 }

@@ -12,18 +12,17 @@ it('exports notes with links to each moment and escapes Markdown', () => {
     summary: 'Summary.',
     keyIdeas: ['Idea'],
     intendedAudience: 'Beginners',
-    learningOutcomes: ['Outcome'],
     chapters: [
       {
         title: 'Start',
         startMs: 65_000,
         endMs: 80_000,
         summary: 'Intro.',
-        learningOutcome: 'Outcome',
         sourceSegmentIds: ['s1'],
         essential: true,
       },
     ],
+    kind: 'lesson' as const,
     suggestedQuestions: [],
   });
   expect(markdown).toContain('# Tokens \\[part \\*1\\*\\]');

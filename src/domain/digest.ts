@@ -10,7 +10,6 @@ export const VideoChapterSchema = z
     startMs: z.number().finite().nonnegative(),
     endMs: z.number().finite().nonnegative(),
     summary: z.string().trim().min(1).max(2_000),
-    learningOutcome: z.string().trim().min(1).max(500),
     sourceSegmentIds: z.array(z.string().min(1)).min(1),
     // Defaults keep guides saved by earlier versions readable.
     essential: z.boolean().default(false),
@@ -22,6 +21,9 @@ export const VideoChapterSchema = z
 
 export type VideoChapter = z.infer<typeof VideoChapterSchema>;
 
+/** What sort of video it is. A song or a film should not be presented as a lesson. */
+export const VideoKindSchema = z.enum(['lesson', 'song', 'other']);
+
 export const VideoDigestSchema = z.object({
   video: VideoRefSchema,
   transcriptLanguage: z.string().min(1).max(35),
@@ -31,9 +33,9 @@ export const VideoDigestSchema = z.object({
   summary: z.string().trim().min(1).max(6_000),
   keyIdeas: z.array(z.string().trim().min(1).max(1_000)).min(1).max(20),
   intendedAudience: z.string().trim().min(1).max(1_000),
-  learningOutcomes: z.array(z.string().trim().min(1).max(1_000)).min(1).max(20),
   chapters: z.array(VideoChapterSchema).min(1).max(100),
   suggestedQuestions: z.array(z.string().trim().min(1).max(300)).max(5).default([]),
+  kind: VideoKindSchema.default('lesson'),
 });
 
 export type VideoDigest = z.infer<typeof VideoDigestSchema>;
@@ -44,3 +46,19 @@ export const VideoAnswerSchema = z.object({
 });
 
 export type VideoAnswer = z.infer<typeof VideoAnswerSchema>;
+
+export const VideoQuizSchema = z.object({
+  questions: z
+    .array(
+      z.object({
+        question: z.string().min(1),
+        options: z.array(z.string().min(1)).min(3).max(4),
+        correct: z.number().int().nonnegative(),
+        explanation: z.string().min(1),
+        startMs: z.number().nonnegative().nullable(),
+      }),
+    )
+    .min(1),
+});
+
+export type VideoQuiz = z.infer<typeof VideoQuizSchema>;

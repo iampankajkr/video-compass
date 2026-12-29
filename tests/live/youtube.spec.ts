@@ -1,11 +1,15 @@
-import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
-import path from 'node:path';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { launchWithExtension, openPanel } from '../extension';
 
-const extensionPath = path.resolve('.output/chrome-mv3-testing');
 const PLAYLIST = 'PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi';
 
 type Track = { id: string; languageCode: string };
-type Context = { tracks: Track[]; selectedTrackId: string; video: { durationMs: number } };
+type Context = {
+  tracks: Track[];
+  selectedTrackId: string;
+  isMusic: boolean;
+  video: { durationMs: number };
+};
 type PanelEvent = {
   type: string;
   trackId?: string;
@@ -25,18 +29,8 @@ let panel: Page;
 let youtube: Page;
 
 test.beforeAll(async () => {
-  context = await chromium.launchPersistentContext('', {
-    headless: true,
-    channel: 'chromium',
-    args: [
-      `--disable-extensions-except=${extensionPath}`,
-      `--load-extension=${extensionPath}`,
-      '--mute-audio',
-    ],
-  });
-  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
-  panel = await context.newPage();
-  await panel.goto(`chrome-extension://${new URL(worker.url()).host}/sidepanel.html`);
+  context = await launchWithExtension(['--mute-audio']);
+  panel = await openPanel(context);
   await panel.evaluate(async () => {
     const api = Reflect.get(globalThis, 'chrome') as ExtensionApi;
     await api.storage.local.set({
@@ -94,18 +88,20 @@ const expandedPanels = () =>
     .filter({ has: youtube.locator('transcript-segment-view-model') })
     .count();
 
-for (const { videoId, minimum } of [
+for (const { videoId, minimum, isMusic = false } of [
   { videoId: 'aircAruvnKk', minimum: 80 },
   { videoId: 'kCc8FmEb1nY', minimum: 500 },
-  { videoId: 'dQw4w9WgXcQ', minimum: 10 },
+  { videoId: 'dQw4w9WgXcQ', minimum: 10, isMusic: true },
 ]) {
   test(`reads the English transcript of ${videoId}`, async () => {
     await youtube.goto(`https://www.youtube.com/watch?v=${videoId}`);
-    const { tracks, selectedTrackId, video } = await readContext();
+    const context = await readContext();
+    const { tracks, selectedTrackId, video } = context;
+    expect(context.isMusic).toBe(isMusic);
     expect(tracks.find((track) => track.id === selectedTrackId)?.languageCode).toMatch(/^en/);
 
     const { segments } = await readTranscript(videoId, selectedTrackId);
-    console.log(videoId, segments.length, segments[0]!.text.slice(0, 60));
+    console.log(videoId, segments.length);
     expect(segments.length).toBeGreaterThan(minimum);
     expect(segments.at(-1)!.startMs).toBeGreaterThan(video.durationMs * 0.7);
     expect(await expandedPanels()).toBe(0);
@@ -137,9 +133,8 @@ test('notices a video opened from another YouTube page, and a tab switch', async
 
   await youtube.locator('a#video-title[href*="/watch?v="]').first().click();
   await youtube.waitForURL(/watch\?v=/);
-  await expect(panel.getByRole('button', { name: 'Create guide' })).toBeVisible({
-    timeout: 15_000,
-  });
+  // An earlier test may have saved a guide for this video, so look for the tabs, not a button.
+  await expect(panel.getByRole('tab', { name: 'Guide' })).toBeVisible({ timeout: 15_000 });
   await panel.getByRole('tab', { name: 'Transcript' }).click();
   await expect(panel.getByRole('button', { name: /^Jump to/ }).first()).toBeVisible({
     timeout: 30_000,

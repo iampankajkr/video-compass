@@ -9,13 +9,23 @@ A Chrome side panel that tells you what is in a YouTube video before you watch a
 - **Decide if a video is worth your time.** Read a short summary and see which chapters are essential and how long they take.
 - **Jump to the right part.** A map of the video shows every chapter to scale and follows playback.
 - **Ask questions.** Answers come from the captions and link to the moment they were said.
-- **Search the transcript.** This needs no AI key.
-- **Read in your language.** Choose the language guides are written in, whatever the video uses.
+- **Check what you learned.** Take a short quiz. Each answer is explained and links to the part of the video that covers it.
+- **Follow the lyrics.** Songs open as lyrics that move with the music. Select a line to jump to it. This needs no AI key.
+- **Search the transcript.** This needs no AI key either.
+- **Read in your language.** Choose the language guides and quizzes are written in, whatever the video uses.
 - **Keep your notes.** Guides are saved on your computer, and copy or download as Markdown with timestamp links.
 
-| Guide                               | Ask                             | Transcript                                    |
-| ----------------------------------- | ------------------------------- | --------------------------------------------- |
-| ![Guide tab](docs/assets/guide.png) | ![Ask tab](docs/assets/ask.png) | ![Transcript tab](docs/assets/transcript.png) |
+| Guide                               | Ask                             | Quiz                              | Transcript                                    |
+| ----------------------------------- | ------------------------------- | --------------------------------- | --------------------------------------------- |
+| ![Guide tab](docs/assets/guide.png) | ![Ask tab](docs/assets/ask.png) | ![Quiz tab](docs/assets/quiz.png) | ![Transcript tab](docs/assets/transcript.png) |
+
+Need more room? Drag the edge of the side panel, or use the button at the top to open it in its own larger window. It keeps following the video.
+
+<img src="docs/assets/lyrics.png" alt="Lyrics that follow a song" width="300">
+
+Lyrics come from the captions of the video. YouTube gives a time for each caption, not for each line, so lines inside a long caption are timed by their length and can be a second or two off.
+
+Films and other videos that are not lessons get a description of what happens in them, and nothing in them is marked essential.
 
 Timestamps are never written by the AI. It points to caption lines, and the extension looks up when those lines were said. Unknown references are rejected or dropped.
 
@@ -45,9 +55,11 @@ Open **Settings** in the panel, choose Google Gemini (which has a [free tier](ht
 
 By default the key is kept until Chrome closes. **Remember my key on this computer** stores it in extension storage, without encryption, until you disconnect.
 
+The default Gemini model is the fastest one. You can pick a more detailed model in **Settings**; if the one you chose is busy, the other is used for that request, and each guide says which model wrote it.
+
 ## Privacy in one minute
 
-Video Compass has no analytics and no project-owned API server. When you create a guide or ask a question, the caption text, your question and fixed instructions go directly to the provider you chose. On Gemini's free tier, Google may use that content to improve its products. The content script never receives your provider key. Generated guides and normalized transcript hashes are cached in extension-local storage. See [the full privacy model](docs/privacy.md).
+Video Compass has no analytics and no project-owned API server. When you create a guide, ask a question or start a quiz, the caption text, your question and fixed instructions go directly to the provider you chose. On Gemini's free tier, Google may use that content to improve its products. The content script never receives your provider key. Generated guides and normalized transcript hashes are cached in extension-local storage. See [the full privacy model](docs/privacy.md).
 
 ## Architecture
 
@@ -71,7 +83,7 @@ YouTube does not provide a stable public captions API for this extension use cas
 Other limits:
 
 - Chrome 114+ and full-length YouTube videos only, not Shorts
-- A video must expose usable captions
+- A video must expose usable captions. Many music videos have none, or only marks such as “[Music]”; the panel then says there are no lyrics
 - Provider usage is billed to the key owner
 - Summary quality follows caption and model quality
 - Live streams, members-only media, age gates, and some regional restrictions may not work

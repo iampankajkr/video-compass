@@ -27,10 +27,6 @@ export function guideToMarkdown(digest: VideoDigest): string {
       return `- [${formatTime(chapter.startMs)}](${link}) **${escapeMarkdown(chapter.title)}**${star}: ${escapeMarkdown(chapter.summary)}`;
     }),
     '',
-    '## You will learn',
-    '',
-    ...list(digest.learningOutcomes),
-    '',
   ].join('\n');
 }
 

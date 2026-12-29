@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { AppError } from '../domain/errors';
 import type { ProviderId } from '../domain/digest';
 
@@ -30,6 +31,23 @@ async function isKeyError(response: Response): Promise<boolean> {
   }
 }
 
+async function detailFrom(provider: string, response: Response): Promise<string> {
+  let reported = '';
+  try {
+    const body = (await response.clone().json()) as {
+      error?: { status?: unknown; code?: unknown; message?: unknown };
+    };
+    reported = [body.error?.status ?? body.error?.code, body.error?.message]
+      .filter((value): value is string => typeof value === 'string')
+      .join(': ')
+      // Long unbroken tokens can be keys.
+      .replace(/[A-Za-z0-9_\-*.]{20,}/g, '[removed]');
+  } catch {
+    // The status alone is still useful.
+  }
+  return `${provider} ${response.status} ${reported}`.trim().slice(0, 400);
+}
+
 export async function mapProviderError(
   provider: ProviderId,
   cause: Response | unknown,
@@ -37,8 +55,12 @@ export async function mapProviderError(
   const providerName = provider === 'openai' ? 'OpenAI' : 'Gemini';
   if (cause instanceof Response) {
     const requestId = requestIdFrom(cause);
-    const withId = (error: Omit<AppError, 'requestId'>): AppError =>
-      requestId ? { ...error, requestId } : error;
+    const detail = await detailFrom(providerName, cause);
+    const withId = (error: Omit<AppError, 'requestId'>): AppError => ({
+      ...error,
+      detail,
+      ...(requestId ? { requestId } : {}),
+    });
     if (cause.status === 404) {
       return withId({
         code: 'MODEL_UNAVAILABLE',
@@ -48,7 +70,7 @@ export async function mapProviderError(
     }
     if (cause.status === 400 && !(await isKeyError(cause))) {
       return withId({
-        code: 'PROVIDER_UNAVAILABLE',
+        code: 'PROVIDER_BAD_REQUEST',
         message: `${providerName} could not process this request.`,
         retryable: true,
       });
@@ -87,7 +109,15 @@ export async function mapProviderError(
     });
   }
 
-  if (cause instanceof DOMException && cause.name === 'AbortError') {
+  const reason = (cause as { name?: unknown } | null | undefined)?.name;
+  if (reason === 'TimeoutError') {
+    return {
+      code: 'PROVIDER_TIMEOUT',
+      message: `${providerName} took too long to reply.`,
+      retryable: true,
+    };
+  }
+  if (reason === 'AbortError') {
     return {
       code: 'OPERATION_CANCELLED',
       message: 'The operation was cancelled.',
@@ -101,10 +131,21 @@ export async function mapProviderError(
   };
 }
 
-export function invalidModelOutput(provider: ProviderId): AppError {
+/** Says which field was wrong, never what the reply contained. */
+function describeInvalid(cause: unknown): string | undefined {
+  if (cause instanceof z.ZodError) {
+    const issue = cause.issues[0];
+    return issue && `Invalid reply at ${issue.path.join('.') || 'top level'}: ${issue.code}`;
+  }
+  return cause instanceof SyntaxError ? 'The reply was empty or was not complete JSON.' : undefined;
+}
+
+export function invalidModelOutput(provider: ProviderId, cause?: unknown): AppError {
+  const detail = describeInvalid(cause);
   return {
     code: 'INVALID_MODEL_OUTPUT',
     message: `${provider === 'openai' ? 'OpenAI' : 'Gemini'} returned an invalid structured response.`,
     retryable: true,
+    ...(detail ? { detail } : {}),
   };
 }

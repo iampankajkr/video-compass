@@ -43,7 +43,9 @@ for (const size of [16, 32, 48, 128]) {
 run('pnpm', ['build:test']);
 run('pnpm', ['test:e2e'], { CAPTURE_ASSETS: '1' });
 
-const framePaths = ['docs/assets/guide.png', 'docs/assets/ask.png', 'docs/assets/transcript.png'];
+const framePaths = ['guide', 'ask', 'quiz', 'transcript', 'lyrics'].map(
+  (name) => `docs/assets/${name}.png`,
+);
 const frames = await Promise.all(
   framePaths.map(async (file) => PNG.sync.read(await readFile(file))),
 );
@@ -56,10 +58,10 @@ for (const frame of [...frames, ...frames]) {
   const palette = quantize(frame.data, 128);
   gif.writeFrame(applyPalette(frame.data, palette), width, height, {
     palette,
-    delay: 2_500,
+    delay: 2_000,
     repeat: 0,
   });
 }
 gif.finish();
 await writeFile('docs/assets/demo.gif', gif.bytes());
-console.log('Generated icons, three screenshots, and a 15-second credential-free demo GIF.');
+console.log('Generated icons, five screenshots, and a 20-second credential-free demo GIF.');

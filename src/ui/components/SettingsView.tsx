@@ -7,7 +7,11 @@ import { ProviderSetup, type ProviderSetupProps } from './ProviderSetup';
 export type SettingsViewProps = ProviderSetupProps & {
   settings: Settings;
   guideCount: number;
-  onPreferences(preferences: { captionLanguage?: string; guideLanguage?: string }): void;
+  onPreferences(preferences: {
+    captionLanguage?: string;
+    guideLanguage?: string;
+    model?: string;
+  }): void;
   onDisconnect(): void;
   onClearGuides(): void;
 };
@@ -31,20 +35,45 @@ export function SettingsView({
       <section>
         <h2>AI key</h2>
         {connection && hasKey ? (
-          <div className="connected">
-            <div>
-              <p className="connected-name">
-                {PROVIDER_CONFIGS[connection.provider].displayName} is connected
-              </p>
-              <p className="hint">
-                {connection.model} ·{' '}
-                {connection.remember ? 'Remembered on this computer' : 'Until you close Chrome'}
-              </p>
+          <>
+            <div className="connected">
+              <div>
+                <p className="connected-name">
+                  {PROVIDER_CONFIGS[connection.provider].displayName} is connected
+                </p>
+                <p className="hint">
+                  {connection.remember ? 'Remembered on this computer' : 'Until you close Chrome'}
+                </p>
+              </div>
+              <button className="button" type="button" onClick={onDisconnect}>
+                Disconnect
+              </button>
             </div>
-            <button className="button" type="button" onClick={onDisconnect}>
-              Disconnect
-            </button>
-          </div>
+            <div className="field">
+              <label htmlFor="active-model">Model</label>
+              <select
+                id="active-model"
+                value={connection.model}
+                onChange={(event) => onPreferences({ model: event.target.value })}
+              >
+                {withCurrent(
+                  PROVIDER_CONFIGS[connection.provider].models.map(
+                    ({ id, note }) => [id, `${id} (${note})`] as const,
+                  ),
+                  connection.model,
+                ).map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              {connection.provider === 'gemini' ? (
+                <p className="hint">
+                  If this model is busy, the other one is used for that request.
+                </p>
+              ) : null}
+            </div>
+          </>
         ) : (
           <ProviderSetup {...setup} />
         )}

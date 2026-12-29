@@ -15,6 +15,7 @@ const contextFor = (videoId: string) => ({
     url: `https://www.youtube.com/watch?v=${videoId}`,
     durationMs: 60_000,
   },
+  isMusic: false,
   tracks: [track('en'), track('fr')],
   selectedTrackId: 'en',
 });
@@ -25,6 +26,7 @@ const open = (videoId: string): PanelAction => ({
   type: 'CONTEXT',
   context: contextFor(videoId),
   saved: null,
+  activity: null,
 });
 const start: PanelAction = { type: 'GUIDE_START', videoId: A, operationId: 'op-1' };
 const failed = { code: 'CAPTION_REQUEST_REJECTED' as const, message: 'Failed.', retryable: true };
@@ -85,5 +87,58 @@ describe('panel reducer', () => {
     expect(
       panelReducer(replaced, { type: 'SELECT_TRACK', videoId: A, trackId: 'en' }).sessions[A],
     ).toMatchObject({ replacedTrackId: null, transcript: { status: 'idle' } });
+  });
+
+  it('counts only the first answer, and moves on only after one', () => {
+    const question = {
+      question: 'Why?',
+      options: ['a', 'b', 'c'],
+      correct: 1,
+      explanation: 'Because.',
+      startMs: 0,
+    };
+    const quiz = { questions: [question, question] };
+    const state = run(
+      open(A),
+      { type: 'QUIZ_LOADING', videoId: A },
+      { type: 'QUIZ_READY', videoId: A, quiz },
+      { type: 'QUIZ_NEXT', videoId: A },
+      { type: 'QUIZ_ANSWERED', videoId: A, option: 2 },
+      { type: 'QUIZ_ANSWERED', videoId: A, option: 1 },
+      { type: 'QUIZ_NEXT', videoId: A },
+    );
+    expect(state.sessions[A]?.quiz).toMatchObject({ answers: [2], position: 1 });
+    const again = panelReducer(state, { type: 'QUIZ_RESTARTED', videoId: A });
+    expect(again.sessions[A]?.quiz).toMatchObject({ answers: [], position: 0 });
+  });
+
+  it('remembers every question asked, and starts over when nothing new is left', () => {
+    const quizOf = (question: string) => ({
+      questions: [
+        { question, options: ['a', 'b', 'c'], correct: 0, explanation: 'x', startMs: null },
+      ],
+    });
+    const state = run(
+      open(A),
+      { type: 'QUIZ_READY', videoId: A, quiz: quizOf('First?') },
+      { type: 'QUIZ_LOADING', videoId: A },
+      { type: 'QUIZ_READY', videoId: A, quiz: quizOf('Second?') },
+      { type: 'QUIZ_FAILED', videoId: A, error: failed },
+    );
+    expect(state.sessions[A]?.asked).toEqual(['First?', 'Second?']);
+    const error = { code: 'NO_NEW_QUESTIONS' as const, message: 'x', retryable: true };
+    const empty = panelReducer(state, { type: 'QUIZ_FAILED', videoId: A, error });
+    expect(empty.sessions[A]?.asked).toEqual([]);
+  });
+
+  it('brings back questions and a quiz after the panel was closed', () => {
+    const chat = [{ id: 'q1', question: 'Why?', answer: { answer: 'Because.', citations: [] } }];
+    const state = run({
+      type: 'CONTEXT',
+      context: contextFor(A),
+      saved: null,
+      activity: { chat, quiz: null, asked: ['Why?'] },
+    });
+    expect(state.sessions[A]).toMatchObject({ chat, quiz: { status: 'idle' }, asked: ['Why?'] });
   });
 });

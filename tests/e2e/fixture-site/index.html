@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Synthetic LLM Lesson</title>
     <script>
-      const responseFor = (videoId, title) => ({
+      const responseFor = (videoId, title, category = 'Education') => ({
+        microformat: { playerMicroformatRenderer: { category } },
         videoDetails: { videoId, title, lengthSeconds: '180' },
         captions: {
           playerCaptionsTracklistRenderer: {
@@ -21,7 +22,9 @@
           },
         },
       });
-      window.ytInitialPlayerResponse = responseFor('abc123DEF45', 'How language models learn');
+      window.ytInitialPlayerResponse = location.search.includes('SONG1234567')
+        ? responseFor('SONG1234567', 'A synthetic song', 'Music')
+        : responseFor('abc123DEF45', 'How language models learn');
       window.switchSyntheticVideo = () => {
         window.ytInitialPlayerResponse = responseFor('ZYX987abc01', 'A second synthetic lesson');
         history.pushState({}, '', '/watch?v=ZYX987abc01');

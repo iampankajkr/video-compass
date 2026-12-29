@@ -5,6 +5,7 @@ import { guideFileName, guideToMarkdown } from '../utils/exportGuide';
 import { formatDuration, formatTime } from '../utils/formatTime';
 import { LANGUAGES, withCurrent } from '../utils/languages';
 import { CopyButton } from './CopyButton';
+import { Elapsed } from './Elapsed';
 import { Icon } from './Icon';
 import { Notice } from './Notice';
 
@@ -44,7 +45,10 @@ export function GuideTab(props: GuideTabProps) {
       {session.digest ? (
         <Guide {...props} digest={session.digest} />
       ) : settings.connection && settings.hasKey ? (
-        <Start {...props} />
+        // The error already offers the next step, so the introduction would only repeat it.
+        session.guideError ? null : (
+          <Start {...props} />
+        )
       ) : (
         <Connect {...props} />
       )}
@@ -125,6 +129,7 @@ function Working({
           >
             <span className="step-mark">{index < active ? <Icon name="check" /> : null}</span>
             {label}
+            {index === active ? <Elapsed key={stage} /> : null}
             {index === active && work.total > 1 ? (
               <span className="step-count">
                 {work.completed} of {work.total}
@@ -186,7 +191,7 @@ function Guide({
 
       <section aria-labelledby="chapters-title">
         <div className="section-head">
-          <h2 id="chapters-title">Chapters</h2>
+          <h2 id="chapters-title">{digest.kind === 'song' ? 'Sections' : 'Chapters'}</h2>
           {canSkip ? (
             <label className="switch">
               <input
@@ -232,17 +237,25 @@ function Guide({
       </section>
 
       <section>
-        <h2>Key ideas</h2>
+        <h2>
+          {digest.kind === 'lesson'
+            ? 'Key ideas'
+            : digest.kind === 'song'
+              ? 'Themes'
+              : 'Highlights'}
+        </h2>
         <ul className="ideas">
           {digest.keyIdeas.map((idea) => (
             <li key={idea}>{idea}</li>
           ))}
         </ul>
       </section>
-      <section>
-        <h2>Who it is for</h2>
-        <p>{digest.intendedAudience}</p>
-      </section>
+      {digest.kind === 'lesson' ? (
+        <section>
+          <h2>Who it is for</h2>
+          <p>{digest.intendedAudience}</p>
+        </section>
+      ) : null}
       <p className="hint">Written by {digest.model} from the captions. Check anything important.</p>
     </article>
   );

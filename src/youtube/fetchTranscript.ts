@@ -55,5 +55,6 @@ export async function fetchTranscript(
 
   const panel = await deps.readPanel();
   if (!panel.ok) return { ok: false, error: PANEL_ERRORS[panel.reason]() };
-  return { ok: true, source: 'panel', segments: normalizeTranscript(panel.segments) };
+  // YouTube has already tidied these rows, and joining them would lose the time a line starts.
+  return { ok: true, source: 'panel', segments: panel.segments };
 }

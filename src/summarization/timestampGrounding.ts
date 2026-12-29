@@ -11,30 +11,33 @@ export type GroundingContext = {
   generatedAt: string;
 };
 
+export function isTranscriptLine(line: number, segments: TranscriptSegment[]): boolean {
+  return Number.isInteger(line) && line >= 1 && line <= segments.length;
+}
+
+/** Turns line numbers into real times. Chapters that point outside the transcript are dropped. */
 export function groundDigest(
   input: DigestDraft,
   segments: TranscriptSegment[],
   context: GroundingContext,
 ): VideoDigest {
   const draft = DigestDraftSchema.parse(input);
-  const indexById = new Map(segments.map((segment, index) => [segment.id, index]));
-  const chapters = draft.chapters.map((chapter) => {
-    const startIndex = indexById.get(chapter.startSegmentId);
-    const endIndex = indexById.get(chapter.endSegmentId);
-    if (startIndex === undefined || endIndex === undefined || startIndex > endIndex) {
-      throw new Error('A chapter contains unknown or reversed transcript references.');
-    }
-    const sources = segments.slice(startIndex, endIndex + 1);
-    const first = sources[0]!;
+  const inOrder = draft.chapters
+    .filter(({ startLine }) => isTranscriptLine(startLine, segments))
+    .sort((a, b) => a.startLine - b.startLine)
+    .filter(({ startLine }, index, all) => startLine !== all[index - 1]?.startLine);
+  if (inOrder.length === 0) throw new Error('No chapter points to a line in the transcript.');
+  const chapters = inOrder.map(({ startLine, ...chapter }, index) => {
+    const next = inOrder[index + 1]?.startLine ?? segments.length + 1;
+    const sources = segments.slice(startLine - 1, next - 1);
     const last = sources.at(-1)!;
     return {
-      title: chapter.title,
-      startMs: first.startMs,
+      ...chapter,
+      // Nothing in a song or a film is required viewing, whatever the model says.
+      essential: chapter.essential && draft.kind === 'lesson',
+      startMs: sources[0]!.startMs,
       endMs: last.startMs + last.durationMs,
-      summary: chapter.summary,
-      learningOutcome: chapter.learningOutcome,
       sourceSegmentIds: sources.map(({ id }) => id),
-      essential: chapter.essential,
     };
   });
   return VideoDigestSchema.parse({ ...context, ...draft, chapters });

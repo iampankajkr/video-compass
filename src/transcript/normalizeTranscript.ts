@@ -6,6 +6,11 @@ const normalizedWords = (text: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
+/** Rows such as “[Music]” or “♪”. They last until the words begin, so they must not be joined to them. */
+const isSoundOnly = (text: string) =>
+  normalizedWords(text.replace(/[[(（【][^\])）】]*[\])）】]/g, ' ')) === '';
+
+/** Tidies a caption file, where automatic captions repeat and break up what was said. */
 export function normalizeTranscript(input: TranscriptSegment[]): TranscriptSegment[] {
   const sorted = input
     .filter(
@@ -22,7 +27,7 @@ export function normalizeTranscript(input: TranscriptSegment[]): TranscriptSegme
   const rolled: TranscriptSegment[] = [];
   for (const segment of sorted) {
     const previous = rolled.at(-1);
-    if (previous) {
+    if (previous && !isSoundOnly(previous.text) && !isSoundOnly(segment.text)) {
       const previousWords = normalizedWords(previous.text);
       const currentWords = normalizedWords(segment.text);
       const closeInTime = segment.startMs <= previous.startMs + previous.durationMs + 350;
@@ -38,7 +43,10 @@ export function normalizeTranscript(input: TranscriptSegment[]): TranscriptSegme
         };
         continue;
       }
-      if (closeInTime && previousWords.startsWith(currentWords)) continue;
+      // The same words after the first ones ended were said, or sung, twice.
+      const isSaidAgain =
+        currentWords === previousWords && segment.startMs >= previous.startMs + previous.durationMs;
+      if (closeInTime && previousWords.startsWith(currentWords) && !isSaidAgain) continue;
     }
     rolled.push(segment);
   }
@@ -46,7 +54,7 @@ export function normalizeTranscript(input: TranscriptSegment[]): TranscriptSegme
   const merged: TranscriptSegment[] = [];
   for (const segment of rolled) {
     const previous = merged.at(-1);
-    if (previous) {
+    if (previous && !isSoundOnly(previous.text) && !isSoundOnly(segment.text)) {
       const gap = segment.startMs - (previous.startMs + previous.durationMs);
       if (gap >= 0 && gap <= 350 && (previous.text.length < 12 || previous.durationMs < 400)) {
         const endMs = Math.max(

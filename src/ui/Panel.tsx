@@ -1,6 +1,6 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { PanelController } from './hooks/usePanelController';
-import { usePlayback } from './hooks/usePlayback';
+import { POLL_MS, usePlayback } from './hooks/usePlayback';
 import type { Settings, VideoSession } from './state/panelReducer';
 import { chapterSpans, currentChapter } from './utils/chapters';
 import { describeError } from './utils/describeError';
@@ -10,15 +10,22 @@ import { ChapterRail } from './components/ChapterRail';
 import { GuideTab } from './components/GuideTab';
 import { Icon } from './components/Icon';
 import { Library } from './components/Library';
+import { LyricsTab } from './components/LyricsTab';
+import { QuizTab } from './components/QuizTab';
 import { SettingsView } from './components/SettingsView';
 import { TranscriptTab } from './components/TranscriptTab';
 
 const TABS = [
   ['guide', 'Guide'],
   ['ask', 'Ask'],
+  ['quiz', 'Quiz'],
   ['transcript', 'Transcript'],
 ] as const;
-type Tab = (typeof TABS)[number][0];
+const SONG_TABS = [
+  ['lyrics', 'Lyrics'],
+  ['ask', 'Ask'],
+] as const;
+type Tab = (typeof TABS | typeof SONG_TABS)[number][0];
 type Page = 'main' | 'library' | 'settings';
 
 export function Panel({ controller }: { controller: PanelController }) {
@@ -67,8 +74,27 @@ export function Panel({ controller }: { controller: PanelController }) {
     );
   }
 
+  // Work in progress belongs to this page, so moving it to a window would lose it.
+  const busy =
+    session !== null &&
+    (session.work !== null ||
+      session.quiz.status === 'loading' ||
+      session.chat.some((turn) => !turn.answer && !turn.error));
+
   const tools = (
     <div className="tools">
+      {controller.detached ? null : (
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="Open in a larger window"
+          title={busy ? 'Available when this finishes' : 'Open in a larger window'}
+          disabled={busy}
+          onClick={() => void controller.openWindow()}
+        >
+          <Icon name="expand" />
+        </button>
+      )}
       <button
         className="icon-button"
         type="button"
@@ -167,12 +193,15 @@ function VideoScreen({
   tools: React.ReactNode;
   onSettings(): void;
 }) {
-  const [tab, setTab] = useState<Tab>('guide');
   const { context, digest, replacedTrackId } = session;
+  const [isSong, setIsSong] = useState(context.isMusic);
+  const [tab, setTab] = useState<Tab>(isSong ? 'lyrics' : 'guide');
+  const tabs = isSong ? SONG_TABS : TABS;
   const spans = useMemo(() => (digest ? chapterSpans(digest) : []), [digest]);
   const currentMs = usePlayback(
     controller.readPlayback,
     digest !== null || session.transcript.status === 'ready',
+    tab === 'lyrics' ? POLL_MS.lyrics : POLL_MS.normal,
   );
   const current = currentChapter(spans, currentMs);
   const used = context.tracks.find(({ id }) => id === context.selectedTrackId);
@@ -181,8 +210,8 @@ function VideoScreen({
   const moveTab = (event: KeyboardEvent) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
-    const index = TABS.findIndex(([id]) => id === tab);
-    const next = TABS[(index + step + TABS.length) % TABS.length]![0];
+    const index = tabs.findIndex(([id]) => id === tab);
+    const next = tabs[(index + step + tabs.length) % tabs.length]![0];
     setTab(next);
     document.getElementById(`tab-${next}`)?.focus();
   };
@@ -210,7 +239,7 @@ function VideoScreen({
             ))}
           </select>
         </div>
-        {digest ? (
+        {digest && !isSong ? (
           <ChapterRail
             spans={spans}
             current={current}
@@ -220,7 +249,7 @@ function VideoScreen({
           />
         ) : null}
         <div className="tabs" role="tablist" aria-label="Video tools" onKeyDown={moveTab}>
-          {TABS.map(([id, label]) => (
+          {tabs.map(([id, label]) => (
             <button
               key={id}
               id={`tab-${id}`}
@@ -243,7 +272,35 @@ function VideoScreen({
             instead of {replaced.languageName}.
           </p>
         ) : null}
-        {tab === 'guide' ? (
+        {tab === 'guide' && (context.isMusic || digest?.kind === 'song') ? (
+          <p className="track-notice">
+            This looks like a song.{' '}
+            <button
+              className="link"
+              type="button"
+              onClick={() => {
+                setIsSong(true);
+                setTab('lyrics');
+              }}
+            >
+              Show lyrics
+            </button>
+          </p>
+        ) : null}
+        {tab === 'lyrics' ? (
+          <LyricsTab
+            transcript={session.transcript}
+            currentMs={currentMs}
+            isAutomatic={used?.kind === 'automatic'}
+            onLoad={() => void controller.loadTranscript()}
+            onSeek={controller.seek}
+            onSettings={onSettings}
+            onGuide={() => {
+              setIsSong(false);
+              setTab('guide');
+            }}
+          />
+        ) : tab === 'guide' ? (
           <GuideTab
             session={session}
             settings={settings}
@@ -261,6 +318,17 @@ function VideoScreen({
             session={session}
             settings={settings}
             onAsk={(question) => void controller.ask(question)}
+            onSeek={controller.seek}
+            onSettings={onSettings}
+          />
+        ) : tab === 'quiz' ? (
+          <QuizTab
+            session={session}
+            settings={settings}
+            onStart={() => void controller.startQuiz()}
+            onAnswer={controller.answerQuiz}
+            onNext={controller.nextQuestion}
+            onRestart={controller.restartQuiz}
             onSeek={controller.seek}
             onSettings={onSettings}
           />

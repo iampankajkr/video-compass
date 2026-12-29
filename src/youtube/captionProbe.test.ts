@@ -34,6 +34,7 @@ describe('probeYouTubePage', () => {
         url: 'https://www.youtube.com/watch?v=abc123XYZ09',
         durationMs: 600_000,
       },
+      isMusic: false,
       tracks: [
         {
           id: '.en',
@@ -65,6 +66,21 @@ describe('probeYouTubePage', () => {
       ok: true,
       tracks: [{ id: '.ar' }, { id: '.en' }],
       defaultTrackId: '.en',
+    });
+  });
+
+  it('recognises music, with or without captions', async () => {
+    const microformat = { playerMicroformatRenderer: { category: 'Music' } };
+    youtubeWindow.ytInitialPlayerResponse = { ...manualResponse, microformat };
+    await expect(probeYouTubePage('abc123XYZ09')).resolves.toMatchObject({
+      ok: true,
+      isMusic: true,
+    });
+    const { videoId } = noCaptionsResponse.videoDetails;
+    youtubeWindow.ytInitialPlayerResponse = { ...noCaptionsResponse, microformat };
+    await expect(probeYouTubePage(videoId)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'LYRICS_UNAVAILABLE' },
     });
   });
 
